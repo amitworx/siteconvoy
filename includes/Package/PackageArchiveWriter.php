@@ -70,12 +70,12 @@ class PackageArchiveWriter {
 	/**
 	 * Write and verify a package ZIP archive.
 	 *
-	 * @param PackageManifest         $manifest     Package manifest.
-	 * @param array<string, mixed>    $stream_map   Map of relative path to readable stream resource or absolute local
-	 *                                              file path. Paths are opened one at a time; use them for large sites.
-	 * @param string                  $output_path  Explicit destination file path.
-	 * @param string                  $staging_dir  Explicit temporary staging parent directory path.
-	 * @param bool                    $close_streams Whether to close stream handles upon completion.
+	 * @param PackageManifest      $manifest     Package manifest.
+	 * @param array<string, mixed> $stream_map   Map of relative path to readable stream resource or absolute local
+	 *                                           file path. Paths are opened one at a time; use them for large sites.
+	 * @param string               $output_path  Explicit destination file path.
+	 * @param string               $staging_dir  Explicit temporary staging parent directory path.
+	 * @param bool                 $close_streams Whether to close stream handles upon completion.
 	 * @return PackageArchiveWriterResult Outcome.
 	 */
 	public function write( PackageManifest $manifest, array $stream_map, $output_path, $staging_dir, $close_streams = true ) {

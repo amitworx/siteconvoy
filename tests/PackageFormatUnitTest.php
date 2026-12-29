@@ -338,12 +338,12 @@ class PackageFormatUnitTest extends TestCase {
 	 * @return array<string, array<int, mixed>>
 	 */
 	public function damaged_entry_lists() {
-		$swap  = function ( $list ) {
-			$lines = explode( "\n", rtrim( $list, "\n" ) );
+		$swap  = function ( $text ) {
+			$lines = explode( "\n", rtrim( $text, "\n" ) );
 			return $lines[1] . "\n" . $lines[0] . "\n";
 		};
-		$twice = function ( $list ) {
-			$lines = explode( "\n", rtrim( $list, "\n" ) );
+		$twice = function ( $text ) {
+			$lines = explode( "\n", rtrim( $text, "\n" ) );
 			return $lines[0] . "\n" . $lines[0] . "\n";
 		};
 		return array(
@@ -354,7 +354,7 @@ class PackageFormatUnitTest extends TestCase {
 			'duplicate key'    => array( fn( $entries ) => str_replace( '"size":1', '"size":1,"size":1', $entries ), 'ENTRY_LIST_INVALID' ),
 			'not JSON'         => array( fn( $entries ) => "nonsense\n" . $entries, 'ENTRY_LIST_INVALID' ),
 			'no final newline' => array( fn( $entries ) => rtrim( $entries, "\n" ), 'ENTRY_LIST_INVALID' ),
-			'endless line'     => array( fn( $entries ) => str_repeat( 'A', 100000 ), 'ENTRY_LIST_INVALID' ),
+			'endless line'     => array( fn() => str_repeat( 'A', 100000 ), 'ENTRY_LIST_INVALID' ),
 			'extra line'       => array( fn( $entries ) => $entries . str_replace( 'uploads/', 'uploads/z', $entries ), 'ENTRY_LIST_INVALID' ),
 			'missing line'     => array( fn( $entries ) => strstr( $entries, "\n", true ) . "\n", 'ENTRY_LIST_INVALID' ),
 			'changed hash'     => array( fn( $entries ) => str_replace( hash( 'sha256', 'a' ), hash( 'sha256', 'x' ), $entries ), 'ENTRY_LIST_CHECKSUM_MISMATCH' ),
@@ -533,23 +533,23 @@ class PackageFormatUnitTest extends TestCase {
 	 */
 	public function invalid_header_values() {
 		return array(
-			'no site URL'            => array( 'source', 'site_url', null ),
-			'URL without scheme'     => array( 'source', 'site_url', 'example.test' ),
-			'script URL'             => array( 'source', 'home_url', 'javascript:alert(1)' ),
-			'URL with password'      => array( 'source', 'home_url', 'https://user:secret@example.test' ),
-			'URL with newline'       => array( 'source', 'home_url', "https://example.test\n" ),
-			'bad WordPress version'  => array( 'source', 'wp_version', 'latest' ),
-			'bad PHP version'        => array( 'source', 'php_version', "8.1\n" ),
-			'empty charset'          => array( 'source', 'charset', '' ),
-			'bad collation'          => array( 'source', 'collate', 'utf8; DROP' ),
-			'unrelated blog prefix'  => array( 'source', 'blog_prefix', 'other_' ),
-			'prefix with newline'    => array( 'source', 'base_prefix', "wp_\n" ),
-			'zero timestamp'         => array( 'details', 'generated_at', 0 ),
-			'text timestamp'         => array( 'details', 'generated_at', '1767225600' ),
-			'bad plugin version'     => array( 'details', 'plugin_version', 'dev build' ),
-			'tables not a list'      => array( 'details', 'tables', 'wp_posts' ),
-			'repeated table'         => array( 'details', 'tables', array( 'wp_posts', 'wp_posts' ) ),
-			'table with a backtick'  => array( 'details', 'tables', array( 'wp_`posts' ) ),
+			'no site URL'             => array( 'source', 'site_url', null ),
+			'URL without scheme'      => array( 'source', 'site_url', 'example.test' ),
+			'script URL'              => array( 'source', 'home_url', 'javascript:alert(1)' ),
+			'URL with password'       => array( 'source', 'home_url', 'https://user:secret@example.test' ),
+			'URL with newline'        => array( 'source', 'home_url', "https://example.test\n" ),
+			'bad WordPress version'   => array( 'source', 'wp_version', 'latest' ),
+			'bad PHP version'         => array( 'source', 'php_version', "8.1\n" ),
+			'empty charset'           => array( 'source', 'charset', '' ),
+			'bad collation'           => array( 'source', 'collate', 'utf8; DROP' ),
+			'unrelated blog prefix'   => array( 'source', 'blog_prefix', 'other_' ),
+			'prefix with newline'     => array( 'source', 'base_prefix', "wp_\n" ),
+			'zero timestamp'          => array( 'details', 'generated_at', 0 ),
+			'text timestamp'          => array( 'details', 'generated_at', '1767225600' ),
+			'bad plugin version'      => array( 'details', 'plugin_version', 'dev build' ),
+			'tables not a list'       => array( 'details', 'tables', 'wp_posts' ),
+			'repeated table'          => array( 'details', 'tables', array( 'wp_posts', 'wp_posts' ) ),
+			'table with a backtick'   => array( 'details', 'tables', array( 'wp_`posts' ) ),
 			'table name not a string' => array( 'details', 'tables', array( 5 ) ),
 		);
 	}

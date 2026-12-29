@@ -43,9 +43,9 @@ class PackageStreamVerifier {
 	/**
 	 * Verify supplied stream map against manifest entries.
 	 *
-	 * @param PackageManifest         $manifest   Package manifest.
-	 * @param array<string, mixed>    $stream_map Map of relative path to readable stream resource or absolute local file path.
-	 * @param bool                    $close_streams Whether to close streams upon completion (default true).
+	 * @param PackageManifest      $manifest   Package manifest.
+	 * @param array<string, mixed> $stream_map Map of relative path to readable stream resource or absolute local file path.
+	 * @param bool                 $close_streams Whether to close streams upon completion (default true).
 	 * @return PackageVerificationResult Verification outcome.
 	 */
 	public function verify( PackageManifest $manifest, array $stream_map, $close_streams = true ) {

@@ -386,7 +386,7 @@ class PackageArchiveInspectorUnitTest extends TestCase {
 	 * Test that inspect fails if the manifest header lists entries instead of summarizing them.
 	 */
 	public function test_inspect_fails_when_header_contains_entry_records() {
-		$zip_path = $this->temp_dir . DIRECTORY_SEPARATOR . 'entries_inline.zip';
+		$zip_path          = $this->temp_dir . DIRECTORY_SEPARATOR . 'entries_inline.zip';
 		$header            = $this->single_image_manifest()->to_array();
 		$header['entries'] = $this->single_image_manifest()->get_entries();
 		$object_json       = (string) wp_json_encode( $header, JSON_UNESCAPED_SLASHES );
