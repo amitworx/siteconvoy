@@ -61,6 +61,8 @@ The `SITECONVOY-M1-002` subsystem provides deterministic source inspection and p
 
 During `SITECONVOY-M1-002`, `SourceDiscoveryService` was verified directly against WordPress 6.7 (`wp-includes/class-wpdb.php` and `wp-admin/includes/schema.php`):
 
+The `core_*` groups below use `CoreTableCatalog`, which limits `$wpdb->tables()` to the names the `wpdb` class itself declares. Plugins such as WooCommerce add their own tables to `$wpdb->tables` at runtime; those are reported as custom tables when they exist and are not required when they do not.
+
 1. **`core_blog` (`$wpdb->tables( 'blog', true, $site_id )`)**:
    - `posts`, `comments`, `links`, `options`, `postmeta`, `terms`, `term_taxonomy`, `term_relationships`, `termmeta`, `commentmeta`.
    - On Site ID 1, these use `$wpdb->base_prefix` (e.g., `wp_posts`). On secondary subsites (`$site_id > 1`), these use `$wpdb->get_blog_prefix( $site_id )` (e.g., `wp_2_posts`).

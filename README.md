@@ -2,7 +2,7 @@
 
 > [!WARNING]
 > **Pre-release / Not Production-Ready**  
-> SiteConvoy is currently under early foundational development. It contains **no executable migration engine or runtime plugin code yet**. Do not attempt to use this repository on production sites or live WordPress networks.
+> SiteConvoy is under early development. It can move a subsite to a standalone site with WP-CLI, but this is new and has only been tested on synthetic sites. Try it on copies, not on production sites.
 
 SiteConvoy is an open-source, full-spectrum WordPress migration plugin focused on WordPress Multisite networks and standalone installations.
 
@@ -32,13 +32,15 @@ SiteConvoy is being designed to provide reliable, verifiable, and transparent mi
 
 ## Current Status & Documentation
 
-- **Status**: Pre-release / Nonfunctional Foundation (Milestone M1 — `SITECONVOY-M1-003`).
-- **Executable Code**: Inert plugin bootstrap (`siteconvoy.php`), read-only source discovery, preflight contracts, and deterministic preview planning (`includes/`), and automated test/CI harness only. **There is no migration export/import engine or user interface yet.**
+- **Status**: Pre-release (Milestone M2, direction 1 of 4).
+- **Working**: [Moving a subsite to a standalone site](docs/migrating-a-subsite.md) with WP-CLI, including backup and rollback.
+- **Not built yet**: The other three directions and an admin screen.
 - **Prerequisites & System Requirements**:
   - Declared and tested baseline (`siteconvoy.php` & `composer.json`): WordPress `>=6.7`, PHP `>=8.1`.
   - Automated CI & local test harness verified on: WordPress `6.7`, PHP `8.1`, `8.2`, `8.3` (GitHub Actions CI matrix) and local `@wordpress/env` (PHP `8.2`, MariaDB `11.8`).
 
 For details on the project roadmap, local development environment, discovery/preflight contracts, architectural designs, research, and migration specifications, see:
+- [Moving a Subsite to a Standalone Site](docs/migrating-a-subsite.md)
 - [Migration Scope Planner & Table Selection Contracts](docs/planning-scope.md)
 - [Read-Only Source Discovery & Preflight Contracts](docs/discovery-preflight.md)
 - [Local Development & Test Environment Guide](docs/development-environment.md)

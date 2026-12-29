@@ -11,7 +11,6 @@
 
 namespace SiteConvoy\Package;
 
-use InvalidArgumentException;
 use ZipArchive;
 
 // Direct access protection.
@@ -71,11 +70,12 @@ class PackageArchiveWriter {
 	/**
 	 * Write and verify a package ZIP archive.
 	 *
-	 * @param PackageManifest         $manifest     Package manifest.
-	 * @param array<string, resource> $stream_map   Map of relative path to readable stream resource.
-	 * @param string                  $output_path  Explicit destination file path.
-	 * @param string                  $staging_dir  Explicit temporary staging parent directory path.
-	 * @param bool                    $close_streams Whether to close stream handles upon completion.
+	 * @param PackageManifest      $manifest     Package manifest.
+	 * @param array<string, mixed> $stream_map   Map of relative path to readable stream resource or absolute local
+	 *                                           file path. Paths are opened one at a time; use them for large sites.
+	 * @param string               $output_path  Explicit destination file path.
+	 * @param string               $staging_dir  Explicit temporary staging parent directory path.
+	 * @param bool                 $close_streams Whether to close stream handles upon completion.
 	 * @return PackageArchiveWriterResult Outcome.
 	 */
 	public function write( PackageManifest $manifest, array $stream_map, $output_path, $staging_dir, $close_streams = true ) {
@@ -273,6 +273,21 @@ class PackageArchiveWriter {
 				);
 			}
 
+			// Encode manifest.json before copying anything, so an oversized header fails early.
+			$manifest_json = $manifest->to_canonical_json();
+			if ( ! is_string( $manifest_json ) ) {
+				return PackageArchiveWriterResult::failure(
+					'MANIFEST_ENCODE_FAILED',
+					'Failed to JSON encode package manifest.'
+				);
+			}
+			if ( strlen( $manifest_json ) > self::MAX_MANIFEST_SIZE ) {
+				return PackageArchiveWriterResult::failure(
+					'MANIFEST_EXCEEDS_SIZE_LIMIT',
+					'Package manifest exceeds maximum size limit.'
+				);
+			}
+
 			// 4. Stream verification and staging.
 			$entries        = $manifest->get_entries();
 			$manifest_paths = array();
@@ -320,44 +335,6 @@ class PackageArchiveWriter {
 					);
 				}
 
-				$stream = $stream_map[ $rel_path ];
-				if ( ! is_resource( $stream ) || 'stream' !== get_resource_type( $stream ) ) {
-					return PackageArchiveWriterResult::failure(
-						'INVALID_STREAM_RESOURCE',
-						'Supplied stream is not a valid stream resource.'
-					);
-				}
-
-				// Check stream readability and safe wrappers allowlist.
-				$meta = stream_get_meta_data( $stream );
-				$mode = isset( $meta['mode'] ) ? (string) $meta['mode'] : '';
-				if ( ! str_contains( $mode, 'r' ) && ! str_contains( $mode, '+' ) ) {
-					return PackageArchiveWriterResult::failure(
-						'UNREADABLE_STREAM',
-						'Supplied stream resource is not opened in readable mode.'
-					);
-				}
-
-				$wrapper_type   = isset( $meta['wrapper_type'] ) ? strtolower( (string) $meta['wrapper_type'] ) : '';
-				$stream_type    = isset( $meta['stream_type'] ) ? strtoupper( (string) $meta['stream_type'] ) : '';
-				$uri            = isset( $meta['uri'] ) ? (string) $meta['uri'] : '';
-				$is_safe_stream = false;
-
-				if ( 'plainfile' === $wrapper_type && 'STDIO' === $stream_type ) {
-					$is_safe_stream = true;
-				} elseif ( 'php' === $wrapper_type && in_array( $stream_type, array( 'TEMP', 'MEMORY' ), true ) ) {
-					if ( ! str_starts_with( $uri, 'php://filter' ) ) {
-						$is_safe_stream = true;
-					}
-				}
-
-				if ( ! $is_safe_stream ) {
-					return PackageArchiveWriterResult::failure(
-						'DISALLOWED_STREAM_WRAPPER',
-						'Supplied stream uses an unsupported or non-local stream wrapper.'
-					);
-				}
-
 				// Generate opaque temporary staging filename.
 				try {
 					$staged_filename = 'stg_' . bin2hex( $this->generate_random_bytes( 12 ) ) . '.tmp';
@@ -381,83 +358,58 @@ class PackageArchiveWriter {
 				}
 				$staged_files[] = $staged_path;
 
-				$hash_ctx   = hash_init( 'sha256' );
-				$bytes_read = 0;
-				$write_fail = false;
+				$source = PackagePayloadSource::open( $stream_map[ $rel_path ] );
+				if ( null === $source['stream'] ) {
+					// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+					fclose( $staged_handle );
+					return PackageArchiveWriterResult::failure( $source['code'], $source['message'] );
+				}
 
-				while ( ! feof( $stream ) ) {
-					// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread
-					$chunk = fread( $stream, $this->chunk_size );
-					if ( false === $chunk ) {
+				try {
+					$copy_error = $this->copy_payload( $source['stream'], $staged_handle, $expected_size, $expected_hash );
+				} finally {
+					// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+					fclose( $staged_handle );
+					if ( $source['owned'] ) {
 						// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
-						fclose( $staged_handle );
-						return PackageArchiveWriterResult::failure(
-							'STREAM_READ_ERROR',
-							'Encountered error while reading payload stream.'
-						);
-					}
-
-					if ( '' === $chunk ) {
-						if ( ! feof( $stream ) ) {
-							// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
-							fclose( $staged_handle );
-							return PackageArchiveWriterResult::failure(
-								'STREAM_READ_STALLED',
-								'Stream read stalled before reaching declared length.'
-							);
-						}
-						break;
-					}
-
-					$chunk_len   = strlen( $chunk );
-					$bytes_read += $chunk_len;
-
-					if ( $bytes_read > $expected_size ) {
-						// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
-						fclose( $staged_handle );
-						return PackageArchiveWriterResult::failure(
-							'SIZE_MISMATCH',
-							'Stream length exceeded declared entry size.'
-						);
-					}
-
-					hash_update( $hash_ctx, $chunk );
-
-					// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
-					$written = fwrite( $staged_handle, $chunk );
-					if ( $written !== $chunk_len ) {
-						$write_fail = true;
-						break;
+						fclose( $source['stream'] );
 					}
 				}
-
-				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
-				fclose( $staged_handle );
-
-				if ( $write_fail ) {
-					return PackageArchiveWriterResult::failure(
-						'STAGING_WRITE_FAILED',
-						'Failed to write complete payload chunk to staging file.'
-					);
-				}
-
-				if ( $bytes_read !== $expected_size ) {
-					return PackageArchiveWriterResult::failure(
-						'SIZE_MISMATCH',
-						'Stream length does not match declared entry size.'
-					);
-				}
-
-				$actual_hash = hash_final( $hash_ctx );
-				if ( ! hash_equals( $expected_hash, strtolower( $actual_hash ) ) ) {
-					return PackageArchiveWriterResult::failure(
-						'CHECKSUM_MISMATCH',
-						'Stream SHA-256 checksum does not match manifest declaration.'
-					);
+				if ( null !== $copy_error ) {
+					return $copy_error;
 				}
 
 				$staged_map[ $rel_path ] = $staged_path;
 			}
+
+			// Stage the entry list one line at a time.
+			$list_path = $op_subdir . DIRECTORY_SEPARATOR . 'entries.tmp';
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen, WordPress.PHP.NoSilencedErrors.Discouraged
+			$list_handle = @fopen( $list_path, 'xb' );
+			if ( false === $list_handle ) {
+				return PackageArchiveWriterResult::failure(
+					'STAGING_FILE_CREATE_FAILED',
+					'Failed to create temporary staging file exclusively.'
+				);
+			}
+			$staged_files[] = $list_path;
+			$list_written   = true;
+			foreach ( $entries as $entry ) {
+				$line = PackageEntryList::encode_line( $entry );
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+				if ( fwrite( $list_handle, $line ) !== strlen( $line ) ) {
+					$list_written = false;
+					break;
+				}
+			}
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+			if ( ! fclose( $list_handle ) || ! $list_written ) {
+				return PackageArchiveWriterResult::failure(
+					'STAGING_WRITE_FAILED',
+					'Failed to write the entry list to its staging file.'
+				);
+			}
+			$staged_map[ PackageEntryList::MEMBER_NAME ] = $list_path;
 
 			// 5. Build ZIP archive deterministically.
 			$zip = new ZipArchive();
@@ -469,17 +421,7 @@ class PackageArchiveWriter {
 				);
 			}
 
-			// Encode manifest.json canonical bytes.
-			$manifest_json = wp_json_encode( $manifest, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
-			if ( false === $manifest_json || ! is_string( $manifest_json ) ) {
-				$zip->close();
-				return PackageArchiveWriterResult::failure(
-					'MANIFEST_ENCODE_FAILED',
-					'Failed to JSON encode package manifest.'
-				);
-			}
-
-			// Collect all member names in canonical sort order: manifest.json + sorted payload entries.
+			// Collect all member names in canonical sort order: manifest.json, the entry list and payload entries.
 			$sorted_paths = array_keys( $staged_map );
 			sort( $sorted_paths, SORT_STRING );
 			$all_member_names = array_merge( array( 'manifest.json' ), $sorted_paths );
@@ -635,6 +577,85 @@ class PackageArchiveWriter {
 	}
 
 	/**
+	 * Copy one payload to its staging file while checking its size and checksum.
+	 *
+	 * @param resource $stream        Readable payload stream.
+	 * @param resource $staged_handle Writable staging file.
+	 * @param int      $expected_size Declared size in bytes.
+	 * @param string   $expected_hash Declared lowercase SHA-256.
+	 * @return PackageArchiveWriterResult|null Failure, or null on success.
+	 */
+	private function copy_payload( $stream, $staged_handle, $expected_size, $expected_hash ) {
+		$hash_ctx   = hash_init( 'sha256' );
+		$bytes_read = 0;
+		$write_fail = false;
+
+		while ( ! feof( $stream ) ) {
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread
+			$chunk = fread( $stream, $this->chunk_size );
+			if ( false === $chunk ) {
+				return PackageArchiveWriterResult::failure(
+					'STREAM_READ_ERROR',
+					'Encountered error while reading payload stream.'
+				);
+			}
+
+			if ( '' === $chunk ) {
+				if ( ! feof( $stream ) ) {
+					return PackageArchiveWriterResult::failure(
+						'STREAM_READ_STALLED',
+						'Stream read stalled before reaching declared length.'
+					);
+				}
+				break;
+			}
+
+			$chunk_len   = strlen( $chunk );
+			$bytes_read += $chunk_len;
+
+			if ( $bytes_read > $expected_size ) {
+				return PackageArchiveWriterResult::failure(
+					'SIZE_MISMATCH',
+					'Stream length exceeded declared entry size.'
+				);
+			}
+
+			hash_update( $hash_ctx, $chunk );
+
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+			$written = fwrite( $staged_handle, $chunk );
+			if ( $written !== $chunk_len ) {
+				$write_fail = true;
+				break;
+			}
+		}
+
+		if ( $write_fail ) {
+			return PackageArchiveWriterResult::failure(
+				'STAGING_WRITE_FAILED',
+				'Failed to write complete payload chunk to staging file.'
+			);
+		}
+
+		if ( $bytes_read !== $expected_size ) {
+			return PackageArchiveWriterResult::failure(
+				'SIZE_MISMATCH',
+				'Stream length does not match declared entry size.'
+			);
+		}
+
+		$actual_hash = hash_final( $hash_ctx );
+		if ( ! hash_equals( $expected_hash, strtolower( $actual_hash ) ) ) {
+			return PackageArchiveWriterResult::failure(
+				'CHECKSUM_MISMATCH',
+				'Stream SHA-256 checksum does not match manifest declaration.'
+			);
+		}
+
+		return null;
+	}
+
+	/**
 	 * Publish archive using atomic no-clobber primitives.
 	 *
 	 * Uses hardlink creation (link) to guarantee no-clobber atomic entry on both Unix and Windows
@@ -726,8 +747,14 @@ class PackageArchiveWriter {
 
 		try {
 			$expected_entries = $manifest->get_entries();
-			$expected_names   = array( 'manifest.json' );
-			$entries_by_path  = array();
+			$summary          = $manifest->get_entries_summary();
+			$expected_names   = array( 'manifest.json', PackageEntryList::MEMBER_NAME );
+			$entries_by_path  = array(
+				PackageEntryList::MEMBER_NAME => array(
+					'size'   => $summary['list_size'],
+					'sha256' => $summary['list_sha256'],
+				),
+			);
 
 			foreach ( $expected_entries as $entry ) {
 				$expected_names[]                  = $entry['path'];
@@ -746,7 +773,7 @@ class PackageArchiveWriter {
 			}
 
 			// Expected canonical manifest raw JSON string.
-			$expected_manifest_json = wp_json_encode( $manifest, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
+			$expected_manifest_json = $manifest->to_canonical_json();
 
 			// Check member names, symlink attributes, and entry sizes.
 			for ( $i = 0; $i < $num_files; $i++ ) {
@@ -761,7 +788,8 @@ class PackageArchiveWriter {
 
 				$name = $stat['name'];
 
-				// Verify member deterministic timestamp and compression method.
+				// Verify the timestamp and compression method. The timestamp is only comparable here because
+				// the same process, and so the same timezone, wrote it.
 				if ( ! isset( $stat['mtime'] ) || self::DETERMINISTIC_MTIME !== $stat['mtime'] ) {
 					return array(
 						'valid'   => false,
@@ -866,35 +894,6 @@ class PackageArchiveWriter {
 							'message' => 'Embedded manifest.json raw bytes do not match canonical manifest serialization.',
 						);
 					}
-
-					$decoded = json_decode( $content, true );
-					if ( ! is_array( $decoded ) ) {
-						return array(
-							'valid'   => false,
-							'code'    => 'FINAL_MANIFEST_INVALID',
-							'message' => 'Embedded manifest.json is invalid JSON.',
-						);
-					}
-
-					// Strictly validate embedded manifest through PackageManifest::from_array().
-					try {
-						$embedded_manifest = PackageManifest::from_array( $decoded );
-					} catch ( InvalidArgumentException $e ) {
-						return array(
-							'valid'   => false,
-							'code'    => 'FINAL_MANIFEST_INVALID',
-							'message' => 'Embedded manifest.json fails package manifest validation.',
-						);
-					}
-
-					// Verify full equivalence to expected manifest.
-					if ( ! $this->are_manifests_equivalent( $manifest, $embedded_manifest ) ) {
-						return array(
-							'valid'   => false,
-							'code'    => 'FINAL_MANIFEST_MISMATCH',
-							'message' => 'Embedded manifest.json does not match expected package manifest.',
-						);
-					}
 				} else {
 					$entry_decl    = $entries_by_path[ $name ];
 					$expected_size = $entry_decl['size'];
@@ -963,43 +962,6 @@ class PackageArchiveWriter {
 		} finally {
 			$zip->close();
 		}
-	}
-
-	/**
-	 * Verify that two manifests are strictly equivalent.
-	 *
-	 * @param PackageManifest $expected Expected manifest.
-	 * @param PackageManifest $actual   Actual embedded manifest.
-	 * @return bool True if identical in mode, source, and entry details.
-	 */
-	private function are_manifests_equivalent( PackageManifest $expected, PackageManifest $actual ) {
-		if ( $expected->get_format_version() !== $actual->get_format_version() ) {
-			return false;
-		}
-
-		if ( $expected->get_mode() !== $actual->get_mode() ) {
-			return false;
-		}
-
-		if ( $expected->get_source() !== $actual->get_source() ) {
-			return false;
-		}
-
-		$expected_entries = $expected->get_entries();
-		$actual_entries   = $actual->get_entries();
-		$entries_count    = count( $expected_entries );
-
-		if ( count( $actual_entries ) !== $entries_count ) {
-			return false;
-		}
-
-		for ( $i = 0; $i < $entries_count; $i++ ) {
-			if ( $expected_entries[ $i ] !== $actual_entries[ $i ] ) {
-				return false;
-			}
-		}
-
-		return true;
 	}
 
 	/**

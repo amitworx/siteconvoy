@@ -39,27 +39,45 @@ require_once SITECONVOY_PATH . 'includes/Contracts/MigrationMode.php';
 require_once SITECONVOY_PATH . 'includes/Contracts/PreflightFinding.php';
 require_once SITECONVOY_PATH . 'includes/Contracts/PreflightReport.php';
 require_once SITECONVOY_PATH . 'includes/Contracts/MigrationPlan.php';
+require_once SITECONVOY_PATH . 'includes/Discovery/CoreTableCatalog.php';
 require_once SITECONVOY_PATH . 'includes/Discovery/SourceDiscoveryService.php';
 require_once SITECONVOY_PATH . 'includes/Preflight/PreflightService.php';
 require_once SITECONVOY_PATH . 'includes/Planning/MigrationScopePlanner.php';
 require_once SITECONVOY_PATH . 'includes/Package/PackageManifestValidator.php';
+require_once SITECONVOY_PATH . 'includes/Package/PackageEntryList.php';
 require_once SITECONVOY_PATH . 'includes/Package/PackageManifest.php';
 require_once SITECONVOY_PATH . 'includes/Package/PackageVerificationResult.php';
+require_once SITECONVOY_PATH . 'includes/Package/PackagePayloadSource.php';
 require_once SITECONVOY_PATH . 'includes/Package/PackageStreamVerifier.php';
 require_once SITECONVOY_PATH . 'includes/Package/PackageArchiveWriterResult.php';
 require_once SITECONVOY_PATH . 'includes/Package/PackageArchiveWriter.php';
 require_once SITECONVOY_PATH . 'includes/Package/PackageArchiveInspectionResult.php';
 require_once SITECONVOY_PATH . 'includes/Package/PackageArchiveInspector.php';
+require_once SITECONVOY_PATH . 'includes/Package/PackageArchiveStagingResult.php';
+require_once SITECONVOY_PATH . 'includes/Package/PackageArchiveStager.php';
+require_once SITECONVOY_PATH . 'includes/Migration/MigrationException.php';
+require_once SITECONVOY_PATH . 'includes/Migration/SerializedText.php';
+require_once SITECONVOY_PATH . 'includes/Migration/UrlReplacer.php';
+require_once SITECONVOY_PATH . 'includes/Migration/TableFile.php';
+require_once SITECONVOY_PATH . 'includes/Migration/WorkDirectory.php';
+require_once SITECONVOY_PATH . 'includes/Migration/SubsiteExporter.php';
+require_once SITECONVOY_PATH . 'includes/Migration/SiteBackup.php';
+require_once SITECONVOY_PATH . 'includes/Migration/TableLoader.php';
+require_once SITECONVOY_PATH . 'includes/Migration/StandaloneImporter.php';
 
 /**
- * Inert plugin initialization hook.
+ * Plugin initialization hook.
  *
- * This bootstrap is intentionally inert: no database modifications, no background tasks,
- * and no migration engine runtime code.
+ * Intentionally does nothing: migrations only run from WP-CLI, never during web requests.
  *
  * @return void
  */
 function siteconvoy_init() {
-	// Pre-release inert placeholder. Migration engine scheduled for Milestone M2+.
+	// Nothing to do until there is an admin screen.
 }
 add_action( 'plugins_loaded', 'siteconvoy_init' );
+
+if ( defined( 'WP_CLI' ) && WP_CLI ) {
+	require_once SITECONVOY_PATH . 'includes/Cli/Command.php';
+	WP_CLI::add_command( 'siteconvoy', \SiteConvoy\Cli\Command::class );
+}

@@ -392,7 +392,7 @@ class SourceDiscoveryService {
 		$base_prefix        = (string) $wpdb->base_prefix;
 
 		// 1. Core blog-scoped tables for the target site.
-		$core_blog_map = $wpdb->tables( 'blog', true, $blog_id_for_tables );
+		$core_blog_map = CoreTableCatalog::tables( $wpdb, 'blog', $blog_id_for_tables );
 		$core_blog     = array();
 		$known_tables  = array();
 
@@ -407,19 +407,19 @@ class SourceDiscoveryService {
 		// Also mark core blog tables of all other network sites as known core tables so they aren't misclassified as custom tables.
 		foreach ( $network_sites as $net_site ) {
 			$other_id     = isset( $net_site['blog_id'] ) ? (int) $net_site['blog_id'] : 0;
-			$other_tables = $wpdb->tables( 'blog', true, $other_id );
+			$other_tables = CoreTableCatalog::tables( $wpdb, 'blog', $other_id );
 			foreach ( $other_tables as $other_table_name ) {
 				$known_tables[ $other_table_name ] = true;
 			}
-			$other_old_tables = $wpdb->tables( 'old', true, $other_id );
+			$other_old_tables = CoreTableCatalog::tables( $wpdb, 'old', $other_id );
 			foreach ( $other_old_tables as $other_old_name ) {
 				$known_tables[ $other_old_name ] = true;
 			}
 		}
 
 		// 2. Core global user tables (users, usermeta) vs ms_global tables.
-		$ms_global_map  = $wpdb->tables( 'ms_global', true, $blog_id_for_tables );
-		$all_global_map = $wpdb->tables( 'global', true, $blog_id_for_tables );
+		$ms_global_map  = CoreTableCatalog::tables( $wpdb, 'ms_global', $blog_id_for_tables );
+		$all_global_map = CoreTableCatalog::tables( $wpdb, 'global', $blog_id_for_tables );
 
 		$core_global    = array();
 		$core_ms_global = array();
@@ -444,7 +444,7 @@ class SourceDiscoveryService {
 		}
 
 		// 3. Deprecated / old core tables (categories, post2cat, link2cat, and sitecategories on multisite).
-		$old_map  = $wpdb->tables( 'old', true, $blog_id_for_tables );
+		$old_map  = CoreTableCatalog::tables( $wpdb, 'old', $blog_id_for_tables );
 		$core_old = array();
 		foreach ( $old_map as $logical_key => $table_name ) {
 			$core_old[ $logical_key ]    = array(

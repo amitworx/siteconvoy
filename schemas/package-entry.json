@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SiteConvoyPackageEntry",
+  "description": "One line of entries.jsonl.",
+  "type": "object",
+  "required": [
+    "path",
+    "size",
+    "sha256"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "path": {
+      "type": "string"
+    },
+    "size": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "type": {
+      "type": "string",
+      "const": "regular"
+    }
+  }
+}

@@ -68,10 +68,10 @@ class PackageManifestUnitTest extends TestCase {
 		);
 
 		foreach ( $modes as $mode => $source ) {
-			$manifest = new PackageManifest( $mode, $source, $sample_entries );
+			$manifest = PackageFixtures::manifest( $mode, $source, $sample_entries );
 			$this->assertSame( '1.0', $manifest->get_format_version() );
 			$this->assertSame( $mode, $manifest->get_mode() );
-			$this->assertSame( $source, $manifest->get_source() );
+			$this->assertSame( $source, array_intersect_key( $manifest->get_source(), $source ) );
 			$this->assertCount( 2, $manifest->get_entries() );
 
 			$json = wp_json_encode( $manifest );
@@ -115,7 +115,7 @@ class PackageManifestUnitTest extends TestCase {
 			),
 		);
 
-		$manifest = new PackageManifest( MigrationMode::STANDALONE_TO_SUBSITE, $source, $unordered_entries );
+		$manifest = PackageFixtures::manifest( MigrationMode::STANDALONE_TO_SUBSITE, $source, $unordered_entries );
 		$entries  = $manifest->get_entries();
 
 		// Should be deterministically sorted by path.
@@ -139,7 +139,7 @@ class PackageManifestUnitTest extends TestCase {
 
 		$this->expectException( \InvalidArgumentException::class );
 		$this->expectExceptionMessage( 'Duplicate entry path' );
-		new PackageManifest( MigrationMode::STANDALONE_TO_SUBSITE, $source, $duplicate_entries );
+		PackageFixtures::manifest( MigrationMode::STANDALONE_TO_SUBSITE, $source, $duplicate_entries );
 	}
 
 	/**
@@ -206,7 +206,7 @@ class PackageManifestUnitTest extends TestCase {
 			),
 		);
 
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::SUBSITE_TO_STANDALONE,
 			array(
 				'is_multisite' => true,
@@ -265,7 +265,7 @@ class PackageManifestUnitTest extends TestCase {
 			),
 		);
 
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -354,7 +354,7 @@ class PackageManifestUnitTest extends TestCase {
 			'db_password'  => 'secret_pass_123',
 		);
 		try {
-			new PackageManifest( MigrationMode::STANDALONE_TO_SUBSITE, $secret_source, $valid_entries );
+			PackageFixtures::manifest( MigrationMode::STANDALONE_TO_SUBSITE, $secret_source, $valid_entries );
 			$this->fail( 'Expected InvalidArgumentException for unexpected secret key in source.' );
 		} catch ( \InvalidArgumentException $e ) {
 			$this->assertStringContainsString( 'Unexpected key in source topology', $e->getMessage() );
@@ -368,7 +368,7 @@ class PackageManifestUnitTest extends TestCase {
 			'base_prefix'  => 'wp_',
 		);
 		try {
-			new PackageManifest( MigrationMode::SUBSITE_TO_STANDALONE, $invalid_mode_source1, $valid_entries );
+			PackageFixtures::manifest( MigrationMode::SUBSITE_TO_STANDALONE, $invalid_mode_source1, $valid_entries );
 			$this->fail( 'Expected InvalidArgumentException for subsite mode with is_multisite=false.' );
 		} catch ( \InvalidArgumentException $e ) {
 			$this->assertStringContainsString( 'is_multisite', $e->getMessage() );
@@ -383,7 +383,7 @@ class PackageManifestUnitTest extends TestCase {
 			'base_prefix'  => 'wp_',
 		);
 		try {
-			new PackageManifest( MigrationMode::FULL_NETWORK_TO_NEW_ENV, $invalid_mode_source2, $valid_entries );
+			PackageFixtures::manifest( MigrationMode::FULL_NETWORK_TO_NEW_ENV, $invalid_mode_source2, $valid_entries );
 			$this->fail( 'Expected InvalidArgumentException for full_network with non-null site_id.' );
 		} catch ( \InvalidArgumentException $e ) {
 			$this->assertStringContainsString( 'site_id', $e->getMessage() );
@@ -397,7 +397,7 @@ class PackageManifestUnitTest extends TestCase {
 			'base_prefix'  => 'wp_',
 		);
 		try {
-			new PackageManifest( MigrationMode::STANDALONE_TO_SUBSITE, $invalid_mode_source3, $valid_entries );
+			PackageFixtures::manifest( MigrationMode::STANDALONE_TO_SUBSITE, $invalid_mode_source3, $valid_entries );
 			$this->fail( 'Expected InvalidArgumentException for standalone_to_subsite with is_multisite=true.' );
 		} catch ( \InvalidArgumentException $e ) {
 			$this->assertStringContainsString( 'is_multisite', $e->getMessage() );
@@ -408,33 +408,32 @@ class PackageManifestUnitTest extends TestCase {
 	 * Test from_array() validates raw parsed manifest input including format_version and top-level keys.
 	 */
 	public function test_from_array_validates_untrusted_input() {
-		$valid_raw = array(
-			'format_version' => '1.0',
-			'mode'           => MigrationMode::STANDALONE_TO_SUBSITE,
-			'source'         => array(
+		$entries   = array(
+			array(
+				'path'   => 'database/schema.sql',
+				'size'   => 10,
+				'sha256' => hash( 'sha256', '1234567890' ),
+			),
+		);
+		$valid_raw = PackageFixtures::manifest(
+			MigrationMode::STANDALONE_TO_SUBSITE,
+			array(
 				'is_multisite' => false,
 				'site_id'      => 1,
 				'network_id'   => null,
-				'base_prefix'  => 'wp_',
 			),
-			'entries'        => array(
-				array(
-					'path'   => 'database/schema.sql',
-					'size'   => 10,
-					'sha256' => hash( 'sha256', '1234567890' ),
-				),
-			),
-		);
+			$entries
+		)->to_array();
 
 		// Valid instantiation.
-		$manifest = PackageManifest::from_array( $valid_raw );
+		$manifest = PackageManifest::from_array( $valid_raw, $entries );
 		$this->assertSame( '1.0', $manifest->get_format_version() );
 
 		// Unsupported format version fails closed.
 		$unsupported_version                   = $valid_raw;
 		$unsupported_version['format_version'] = '2.0';
 		try {
-			PackageManifest::from_array( $unsupported_version );
+			PackageManifest::from_array( $unsupported_version, $entries );
 			$this->fail( 'Expected InvalidArgumentException for unsupported format_version.' );
 		} catch ( \InvalidArgumentException $e ) {
 			$this->assertStringContainsString( 'Unsupported format_version in manifest', $e->getMessage() );
@@ -444,7 +443,7 @@ class PackageManifestUnitTest extends TestCase {
 		$extra_top                = $valid_raw;
 		$extra_top['extra_field'] = 'attack';
 		try {
-			PackageManifest::from_array( $extra_top );
+			PackageManifest::from_array( $extra_top, $entries );
 			$this->fail( 'Expected InvalidArgumentException for extra top-level key.' );
 		} catch ( \InvalidArgumentException $e ) {
 			$this->assertStringContainsString( 'Unexpected top-level property in manifest', $e->getMessage() );
@@ -495,7 +494,7 @@ class PackageManifestUnitTest extends TestCase {
 	 * Test stream verifier sanitizes paths, fails on non-local wrappers, handles non-EOF empty reads, and rejects duplicate handles.
 	 */
 	public function test_stream_verifier_security_hardening() {
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -624,11 +623,10 @@ class PackageManifestUnitTest extends TestCase {
 		$res_invalid_utf8 = PackageManifestValidator::validate_path( $invalid_utf8 );
 		$this->assertFalse( $res_invalid_utf8['valid'], 'Invalid UTF-8 byte sequence must be rejected.' );
 
-		// 3. Decomposed Unicode characters (combining marks / NFD) are rejected.
-		// "e" followed by combining acute accent U+0301 (decomposed café).
+		// 3. Decomposed characters, as uploaded from macOS, follow the same rule as composed ones.
+		$has_unicode     = extension_loaded( 'intl' ) && extension_loaded( 'mbstring' );
 		$decomposed_path = "uploads/cafe\xCC\x81.png";
-		$res_decomposed  = PackageManifestValidator::validate_path( $decomposed_path );
-		$this->assertFalse( $res_decomposed['valid'], 'Decomposed Unicode combining mark sequences must be rejected.' );
+		$this->assertSame( $has_unicode, PackageManifestValidator::validate_path( $decomposed_path )['valid'] );
 
 		// Composed form (U+00E9) is accepted when intl is loaded.
 		$composed_path = "uploads/caf\xC3\xA9.png";
@@ -666,7 +664,7 @@ class PackageManifestUnitTest extends TestCase {
 		);
 		$this->expectException( \InvalidArgumentException::class );
 		$this->expectExceptionMessage( 'Case-collision duplicate entry path detected.' );
-		new PackageManifest( MigrationMode::STANDALONE_TO_SUBSITE, $source, $unicode_collision_entries );
+		PackageFixtures::manifest( MigrationMode::STANDALONE_TO_SUBSITE, $source, $unicode_collision_entries );
 	}
 
 	/**
@@ -696,24 +694,36 @@ class PackageManifestUnitTest extends TestCase {
 		);
 		$this->expectException( \InvalidArgumentException::class );
 		$this->expectExceptionMessage( 'Case-collision duplicate entry path detected.' );
-		new PackageManifest( MigrationMode::STANDALONE_TO_SUBSITE, $source, $eszett_entries );
+		PackageFixtures::manifest( MigrationMode::STANDALONE_TO_SUBSITE, $source, $eszett_entries );
 	}
 
 	/**
-	 * Test decomposed Hangul Jamo canonical rejection when intl is present.
+	 * Test that a decomposed Hangul syllable is accepted, but collides with its composed form.
 	 */
-	public function test_decomposed_hangul_jamo_rejection() {
-		if ( ! function_exists( 'normalizer_is_normalized' ) || ! defined( 'Normalizer::FORM_C' ) ) {
-			$this->markTestSkipped( 'PHP intl extension is not loaded in this environment.' );
+	public function test_decomposed_hangul_collides_with_composed_form() {
+		if ( ! extension_loaded( 'intl' ) || ! extension_loaded( 'mbstring' ) ) {
+			$this->markTestSkipped( 'International filenames require intl and mbstring.' );
 		}
-		// Decomposed Hangul syllable "가" (e1 84 80 e1 85 a1) vs precomposed (ea b0 80).
-		$decomposed_hangul = "uploads/\xE1\x84\x80\xE1\x85\xA1.png";
-		$res_decomposed    = PackageManifestValidator::validate_path( $decomposed_hangul );
-		$this->assertFalse( $res_decomposed['valid'], 'Decomposed Hangul Jamo must be rejected under intl NFC validation.' );
+		$entries = array();
+		foreach ( array( "uploads/\xE1\x84\x80\xE1\x85\xA1.png", "uploads/\xEA\xB0\x80.png" ) as $path ) {
+			$this->assertTrue( PackageManifestValidator::validate_path( $path )['valid'] );
+			$entries[] = array(
+				'path'   => $path,
+				'size'   => 0,
+				'sha256' => hash( 'sha256', '' ),
+			);
+		}
 
-		$composed_hangul = "uploads/\xEA\xB0\x80.png";
-		$res_composed    = PackageManifestValidator::validate_path( $composed_hangul );
-		$this->assertTrue( $res_composed['valid'], 'Precomposed Hangul must be accepted under intl NFC validation.' );
+		$this->expectException( \InvalidArgumentException::class );
+		$this->expectExceptionMessage( 'Case-collision duplicate entry path detected.' );
+		PackageFixtures::manifest(
+			MigrationMode::STANDALONE_TO_SUBSITE,
+			array(
+				'is_multisite' => false,
+				'site_id'      => 1,
+			),
+			$entries
+		);
 	}
 
 	/**
@@ -756,7 +766,7 @@ class PackageManifestUnitTest extends TestCase {
 			),
 		);
 		// ASCII path succeeds with mbstring disabled.
-		$manifest_ascii = new PackageManifest( MigrationMode::STANDALONE_TO_SUBSITE, $source, $ascii_entries, false, true );
+		$manifest_ascii = PackageFixtures::manifest( MigrationMode::STANDALONE_TO_SUBSITE, $source, $ascii_entries, false, true );
 		$this->assertSame( 1, count( $manifest_ascii->get_entries() ) );
 
 		// Non-ASCII path in PackageManifest fails closed when mbstring is disabled.
@@ -768,7 +778,7 @@ class PackageManifestUnitTest extends TestCase {
 			),
 		);
 		try {
-			new PackageManifest( MigrationMode::STANDALONE_TO_SUBSITE, $source, $unicode_entries, false, true );
+			PackageFixtures::manifest( MigrationMode::STANDALONE_TO_SUBSITE, $source, $unicode_entries, false, true );
 			$this->fail( 'Expected InvalidArgumentException for non-ASCII path in PackageManifest when mbstring is disabled.' );
 		} catch ( \InvalidArgumentException $e ) {
 			// On hosts where intl is absent (e.g. local host), intl fails first during validate_entry(); on hosts with intl, mbstring fails.
@@ -798,6 +808,12 @@ class PackageManifestUnitTest extends TestCase {
 		// phpcs:disable WordPress.WP.AlternativeFunctions.file_system_operations_fclose
 		// phpcs:disable WordPress.WP.AlternativeFunctions.unlink_unlink
 		// 2. Test in subprocess with php -n (zero extensions loaded) to guarantee both mbstring and intl are absent.
+		$source = PackageFixtures::source(
+			array(
+				'is_multisite' => false,
+				'site_id'      => 1,
+			)
+		);
 		$script = implode(
 			"\n",
 			array(
@@ -821,8 +837,9 @@ class PackageManifestUnitTest extends TestCase {
 				'try {',
 				'    $manifest = new PackageManifest(',
 				'        MigrationMode::STANDALONE_TO_SUBSITE,',
-				'        array("is_multisite" => false, "site_id" => 1, "base_prefix" => "wp_"),',
+				'        ' . var_export( $source, true ) . ',',
 				'        array(array("path" => "uploads/café.png", "size" => 10, "sha256" => str_repeat("a", 64))),',
+				'        ' . var_export( PackageFixtures::details(), true ) . ',',
 				'        true,',
 				'        true',
 				'    );',
@@ -886,7 +903,7 @@ class PackageManifestUnitTest extends TestCase {
 			$secret_sentinel => 'hostile_value',
 		);
 		try {
-			PackageManifest::from_array( $raw_with_secret_prop );
+			PackageManifest::from_array( $raw_with_secret_prop, array() );
 			$this->fail( 'Expected exception for extra top-level property.' );
 		} catch ( \InvalidArgumentException $e ) {
 			$this->assertStringNotContainsString( $secret_sentinel, $e->getMessage() );
@@ -903,7 +920,7 @@ class PackageManifestUnitTest extends TestCase {
 			'entries'        => array(),
 		);
 		try {
-			PackageManifest::from_array( $raw_with_secret_version );
+			PackageManifest::from_array( $raw_with_secret_version, array() );
 			$this->fail( 'Expected exception for unsupported format_version.' );
 		} catch ( \InvalidArgumentException $e ) {
 			$this->assertStringNotContainsString( $secret_sentinel, $e->getMessage() );
@@ -956,7 +973,7 @@ class PackageManifestUnitTest extends TestCase {
 			),
 		);
 		try {
-			new PackageManifest( MigrationMode::STANDALONE_TO_SUBSITE, $source, $duplicate_secret_entries );
+			PackageFixtures::manifest( MigrationMode::STANDALONE_TO_SUBSITE, $source, $duplicate_secret_entries );
 			$this->fail( 'Expected exception for duplicate entry path.' );
 		} catch ( \InvalidArgumentException $e ) {
 			$this->assertStringNotContainsString( $secret_sentinel, $e->getMessage() );
@@ -983,7 +1000,7 @@ class PackageManifestUnitTest extends TestCase {
 			'base_prefix'  => '/etc/passwd/secret_wp_',
 		);
 		try {
-			new PackageManifest( MigrationMode::STANDALONE_TO_SUBSITE, $hostile_prefix_source, $valid_entries );
+			PackageFixtures::manifest( MigrationMode::STANDALONE_TO_SUBSITE, $hostile_prefix_source, $valid_entries );
 			$this->fail( 'Expected InvalidArgumentException for hostile base_prefix.' );
 		} catch ( \InvalidArgumentException $e ) {
 			// Exception message must be generic and not leak secret path.
@@ -1000,7 +1017,7 @@ class PackageManifestUnitTest extends TestCase {
 			'user_password_secret_token' => 'leaked_value',
 		);
 		try {
-			new PackageManifest( MigrationMode::STANDALONE_TO_SUBSITE, $hostile_key_source, $valid_entries );
+			PackageFixtures::manifest( MigrationMode::STANDALONE_TO_SUBSITE, $hostile_key_source, $valid_entries );
 			$this->fail( 'Expected InvalidArgumentException for hostile source key.' );
 		} catch ( \InvalidArgumentException $e ) {
 			$this->assertStringNotContainsString( 'user_password_secret_token', $e->getMessage() );

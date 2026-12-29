@@ -18,6 +18,7 @@ use SiteConvoy\Contracts\MigrationMode;
 use SiteConvoy\Contracts\MigrationPlan;
 use SiteConvoy\Contracts\PreflightFinding;
 use SiteConvoy\Contracts\PreflightReport;
+use SiteConvoy\Discovery\CoreTableCatalog;
 use SiteConvoy\Discovery\SourceDiscoveryService;
 use SiteConvoy\Preflight\PreflightService;
 
@@ -310,7 +311,7 @@ class MigrationScopePlanner {
 
 			foreach ( $network_sites as $net_site ) {
 				$site_id     = isset( $net_site['blog_id'] ) ? (int) $net_site['blog_id'] : 1;
-				$site_tables = $wpdb->tables( 'blog', true, $site_id );
+				$site_tables = CoreTableCatalog::tables( $wpdb, 'blog', $site_id );
 
 				foreach ( $site_tables as $logical => $table_name ) {
 					if ( isset( $seen_blog_tbls[ $table_name ] ) ) {
@@ -458,7 +459,7 @@ class MigrationScopePlanner {
 					continue;
 				}
 
-				$subsite_old = $wpdb->tables( 'old', true, $site_id );
+				$subsite_old = CoreTableCatalog::tables( $wpdb, 'old', $site_id );
 				foreach ( $subsite_old as $logical => $table_name ) {
 					// sitecategories is network-global on multisite; skip subsite duplication.
 					if ( 'sitecategories' === $logical ) {

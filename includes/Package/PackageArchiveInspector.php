@@ -23,7 +23,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 class PackageArchiveInspector {
 
 	/**
-	 * Canonical deterministic member timestamp (2026-01-01 00:00:00 UTC).
+	 * Member timestamp used by the writer (2026-01-01 00:00:00 UTC).
+	 *
+	 * Not checked on inspection: ZIP stores local time without a zone, so a reader in a
+	 * different timezone than the writer sees a different value for the same bytes.
 	 *
 	 * @var int
 	 */
@@ -231,6 +234,7 @@ class PackageArchiveInspector {
 		$member_names   = array();
 		$seen_names     = array();
 		$manifest_index = null;
+		$has_entry_list = false;
 
 		for ( $i = 0; $i < $num_files; $i++ ) {
 			$stat = $this->stat_member( $zip, $i );
@@ -264,14 +268,6 @@ class PackageArchiveInspector {
 				);
 			}
 			$name = $stat['name'];
-
-			// Verify deterministic timestamp.
-			if ( ! isset( $stat['mtime'] ) || self::DETERMINISTIC_MTIME !== $stat['mtime'] ) {
-				return PackageArchiveInspectionResult::failure(
-					'ZIP_MEMBER_METADATA_MISMATCH',
-					'Archive member does not have deterministic timestamp.'
-				);
-			}
 
 			// Verify compression method (must be STORE).
 			if ( ! isset( $stat['comp_method'] ) || ZipArchive::CM_STORE !== $stat['comp_method'] ) {
@@ -348,6 +344,8 @@ class PackageArchiveInspector {
 			// Validate entry path security policy.
 			if ( 'manifest.json' === $name ) {
 				$manifest_index = $i;
+			} elseif ( PackageEntryList::MEMBER_NAME === $name ) {
+				$has_entry_list = true;
 			} else {
 				$path_val = PackageManifestValidator::validate_path( $name );
 				if ( ! $path_val['valid'] ) {
@@ -363,6 +361,13 @@ class PackageArchiveInspector {
 			return PackageArchiveInspectionResult::failure(
 				'MANIFEST_NOT_FOUND',
 				'Archive does not contain manifest.json.'
+			);
+		}
+
+		if ( ! $has_entry_list ) {
+			return PackageArchiveInspectionResult::failure(
+				'ENTRY_LIST_NOT_FOUND',
+				'Archive does not contain the entry list.'
 			);
 		}
 
@@ -402,23 +407,6 @@ class PackageArchiveInspector {
 			);
 		}
 
-		// Strict decode with object/array distinction.
-		$decoded_obj = json_decode( $manifest_raw, false );
-		if ( ! is_object( $decoded_obj ) ) {
-			return PackageArchiveInspectionResult::failure(
-				'MANIFEST_INVALID_JSON',
-				'Embedded manifest.json is invalid JSON.'
-			);
-		}
-
-		// Ensure entries is an array and not an object.
-		if ( ! isset( $decoded_obj->entries ) || ! is_array( $decoded_obj->entries ) ) {
-			return PackageArchiveInspectionResult::failure(
-				'MANIFEST_SCHEMA_INVALID',
-				'Manifest entries property must be a JSON array.'
-			);
-		}
-
 		$decoded_arr = json_decode( $manifest_raw, true );
 		if ( ! is_array( $decoded_arr ) ) {
 			return PackageArchiveInspectionResult::failure(
@@ -427,9 +415,51 @@ class PackageArchiveInspector {
 			);
 		}
 
-		// Validate manifest schema / format via PackageManifest::from_array().
+		// Check the header first, so that its entry count can bound reading of the entry list.
 		try {
-			$manifest = PackageManifest::from_array( $decoded_arr );
+			PackageManifest::validate_header( $decoded_arr );
+		} catch ( InvalidArgumentException $e ) {
+			return PackageArchiveInspectionResult::failure(
+				'MANIFEST_SCHEMA_INVALID',
+				'Embedded manifest.json failed validation.'
+			);
+		}
+
+		// Every member except manifest.json and the entry list must be declared.
+		if ( $decoded_arr['entries']['count'] !== $num_files - 2 ) {
+			return PackageArchiveInspectionResult::failure(
+				'ZIP_MEMBER_COUNT_MISMATCH',
+				'Archive member count does not match declared manifest entries.'
+			);
+		}
+
+		$list_stream = $zip->getStream( PackageEntryList::MEMBER_NAME );
+		if ( ! is_resource( $list_stream ) ) {
+			return PackageArchiveInspectionResult::failure(
+				'ZIP_MEMBER_STREAM_ERROR',
+				'Failed to open stream for the entry list.'
+			);
+		}
+		$entry_list = PackageEntryList::read( $list_stream, $decoded_arr['entries']['count'] );
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+		fclose( $list_stream );
+
+		if ( null === $entry_list ) {
+			return PackageArchiveInspectionResult::failure(
+				'ENTRY_LIST_INVALID',
+				'Entry list is not in canonical form or does not match the declared entry count.'
+			);
+		}
+		if ( $entry_list['size'] !== $decoded_arr['entries']['list_size'] || $entry_list['sha256'] !== $decoded_arr['entries']['list_sha256'] ) {
+			return PackageArchiveInspectionResult::failure(
+				'ENTRY_LIST_CHECKSUM_MISMATCH',
+				'Entry list does not match the checksum declared in manifest.json.'
+			);
+		}
+
+		// Validate all values via PackageManifest::from_array().
+		try {
+			$manifest = PackageManifest::from_array( $decoded_arr, $entry_list['entries'] );
 		} catch ( InvalidArgumentException $e ) {
 			return PackageArchiveInspectionResult::failure(
 				'MANIFEST_SCHEMA_INVALID',
@@ -438,7 +468,7 @@ class PackageArchiveInspector {
 		}
 
 		// Verify canonical serialization byte-for-byte.
-		$canonical_json = wp_json_encode( $manifest, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
+		$canonical_json = $manifest->to_canonical_json();
 		if ( $manifest_raw !== $canonical_json ) {
 			return PackageArchiveInspectionResult::failure(
 				'MANIFEST_NONCANONICAL_SERIALIZATION',
@@ -448,21 +478,11 @@ class PackageArchiveInspector {
 
 		// Build expected member list in canonical byte order.
 		$expected_entries = $manifest->get_entries();
-		$expected_names   = array( 'manifest.json' );
-		$entries_by_path  = array();
-
-		foreach ( $expected_entries as $entry ) {
-			$expected_names[]                  = $entry['path'];
-			$entries_by_path[ $entry['path'] ] = $entry;
-		}
+		$expected_names   = array_merge(
+			array( 'manifest.json', PackageEntryList::MEMBER_NAME ),
+			array_column( $expected_entries, 'path' )
+		);
 		sort( $expected_names, SORT_STRING );
-
-		if ( count( $expected_names ) !== $num_files ) {
-			return PackageArchiveInspectionResult::failure(
-				'ZIP_MEMBER_COUNT_MISMATCH',
-				'Archive member count does not match declared manifest entries.'
-			);
-		}
 
 		// Check member sort order.
 		for ( $i = 0; $i < $num_files; $i++ ) {

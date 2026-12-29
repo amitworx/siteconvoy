@@ -4,8 +4,11 @@
   "type": "object",
   "required": [
     "format_version",
+    "generated_at",
+    "plugin_version",
     "mode",
     "source",
+    "tables",
     "entries"
   ],
   "additionalProperties": false,
@@ -13,6 +16,14 @@
     "format_version": {
       "type": "string",
       "const": "1.0"
+    },
+    "generated_at": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "plugin_version": {
+      "type": "string",
+      "pattern": "^[0-9][0-9A-Za-z.+~_-]{0,63}$"
     },
     "mode": {
       "type": "string",
@@ -26,7 +37,15 @@
     "source": {
       "type": "object",
       "required": [
-        "is_multisite"
+        "is_multisite",
+        "base_prefix",
+        "blog_prefix",
+        "site_url",
+        "home_url",
+        "wp_version",
+        "php_version",
+        "charset",
+        "collate"
       ],
       "additionalProperties": false,
       "properties": {
@@ -52,36 +71,72 @@
           ]
         },
         "base_prefix": {
-          "type": "string"
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_]+$"
+        },
+        "blog_prefix": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_]+$"
+        },
+        "site_url": {
+          "type": "string",
+          "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://"
+        },
+        "home_url": {
+          "type": "string",
+          "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://"
+        },
+        "wp_version": {
+          "type": "string",
+          "pattern": "^[0-9][0-9A-Za-z.+~_-]{0,63}$"
+        },
+        "php_version": {
+          "type": "string",
+          "pattern": "^[0-9][0-9A-Za-z.+~_-]{0,63}$"
+        },
+        "charset": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_]{1,64}$"
+        },
+        "collate": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_]{0,64}$"
         }
       }
     },
-    "entries": {
+    "tables": {
       "type": "array",
       "items": {
-        "type": "object",
-        "required": [
-          "path",
-          "size",
-          "sha256"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "path": {
-            "type": "string"
-          },
-          "size": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "sha256": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{64}$"
-          },
-          "type": {
-            "type": "string",
-            "const": "regular"
-          }
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_$-]{1,64}$"
+      }
+    },
+    "entries": {
+      "type": "object",
+      "description": "Summary of entries.jsonl.",
+      "required": [
+        "count",
+        "payload_bytes",
+        "list_size",
+        "list_sha256"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "payload_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "list_size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "list_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
         }
       }
     }

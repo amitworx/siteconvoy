@@ -86,67 +86,20 @@ SiteConvoy executes migrations according to a deterministic state machine, ensur
 
 ## 3. Package Structure and Manifest Concept
 
-SiteConvoy migration packages are standard compressed tar/zip archives (`.convoy` / `.tar.gz`) containing a structured manifest and isolated assets:
+SiteConvoy migration packages are ZIP archives stored without compression, containing a small manifest, a list of files, and isolated payloads:
 
 ```
-archive-siteconvoy-20261101-123456.tar.gz
+package.zip
 ├── manifest.json
-├── checksums.sha256
+├── entries.jsonl
 ├── database/
-│   ├── schema.sql
-│   ├── tables/
-│   │   ├── posts.sql
-│   │   ├── postmeta.sql
-│   │   └── options.sql
-│   └── users.sql
 ├── uploads/
-│   └── [media files tree...]
 └── assets/
-    ├── plugins/
-    ├── themes/
-    ├── mu-plugins/
-    ├── drop-ins/
-    └── languages/
 ```
 
-### Manifest Schema (`manifest.json`)
-```json
-{
-  "format_version": "1.0",
-  "generated_at": 1793498800,
-  "plugin_version": "1.0.0-dev",
-  "source": {
-    "site_url": "https://network.local/site2",
-    "home_url": "https://network.local/site2",
-    "multisite": true,
-    "blog_id": 2,
-    "base_prefix": "wp_",
-    "blog_prefix": "wp_2_",
-    "wp_version": "6.7",
-    "php_version": "8.2.10",
-    "charset": "utf8mb4",
-    "collate": "utf8mb4_unicode_520_ci"
-  },
-  "mode": "subsite_to_standalone",
-  "tables": ["wp_2_posts", "wp_2_postmeta", "wp_2_options", "wp_2_comments"],
-  "user_count": 3,
-  "media_summary": {
-    "file_count": 45,
-    "total_bytes": 15420310
-  },
-  "assets_manifest": {
-    "themes": [
-      { "slug": "twentytwentyfour", "version": "1.2", "parent": null }
-    ],
-    "plugins": [
-      { "slug": "woocommerce", "file": "woocommerce/woocommerce.php", "version": "9.3.0", "network_active": false }
-    ],
-    "mu_plugins": [],
-    "drop_ins": [],
-    "languages": ["en_US"]
-  }
-}
-```
+`manifest.json` records the migration mode, the source site (URLs, prefixes, versions, character set) and the tables in the package. `entries.jsonl` lists every payload file with its size and SHA-256. Theme, plugin and language details are planned as JSON files under `assets/`, not as manifest fields.
+
+[package-format.md](package-format.md) is the authoritative specification.
 
 ---
 
