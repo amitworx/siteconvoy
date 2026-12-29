@@ -21,7 +21,7 @@ This roadmap outlines the phased development path leading to the version 1.0 rel
 - Define synthetic database fixtures and sanitized migration test assets.
 - **Exit Gate**: Passing CI pipeline running multisite fixtures against supported PHP and WordPress versions.
 
-### Milestone M2: Core Migration Engine & Direction 1 *(Planned)*
+### Milestone M2: Core Migration Engine & Direction 1 *(In Progress)*
 - Implement core archive packaging, streaming decompression, cryptographic checksum verification, and staged extraction.
 - Implement **Multisite Subsite &rarr; Standalone WordPress**:
   - Subsite table extraction and prefix normalization (`wp_{blog_id}_*` to `wp_*`).
@@ -29,6 +29,7 @@ This roadmap outlines the phased development path leading to the version 1.0 rel
   - User filtering and remapping for site-specific roles.
   - Media path translation (`wp-content/uploads/sites/{id}/` to `wp-content/uploads/`).
   - Serialized data search-and-replace for domain and path adjustments (preserving `wp_posts.guid`).
+- **Status**: Both conversions work from WP-CLI. `bin/test-migration.sh` checks them end to end, but does not run in CI yet.
 - **Exit Gate**: End-to-end automated integration tests for subsite and main-site standalone conversions.
 
 ### Milestone M3: Direction 2 — Multisite Subsite to Another Multisite *(Planned)*

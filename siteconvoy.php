@@ -55,16 +55,29 @@ require_once SITECONVOY_PATH . 'includes/Package/PackageArchiveInspectionResult.
 require_once SITECONVOY_PATH . 'includes/Package/PackageArchiveInspector.php';
 require_once SITECONVOY_PATH . 'includes/Package/PackageArchiveStagingResult.php';
 require_once SITECONVOY_PATH . 'includes/Package/PackageArchiveStager.php';
+require_once SITECONVOY_PATH . 'includes/Migration/MigrationException.php';
+require_once SITECONVOY_PATH . 'includes/Migration/SerializedText.php';
+require_once SITECONVOY_PATH . 'includes/Migration/UrlReplacer.php';
+require_once SITECONVOY_PATH . 'includes/Migration/TableFile.php';
+require_once SITECONVOY_PATH . 'includes/Migration/WorkDirectory.php';
+require_once SITECONVOY_PATH . 'includes/Migration/SubsiteExporter.php';
+require_once SITECONVOY_PATH . 'includes/Migration/SiteBackup.php';
+require_once SITECONVOY_PATH . 'includes/Migration/TableLoader.php';
+require_once SITECONVOY_PATH . 'includes/Migration/StandaloneImporter.php';
 
 /**
- * Inert plugin initialization hook.
+ * Plugin initialization hook.
  *
- * This bootstrap is intentionally inert: no database modifications, no background tasks,
- * and no migration engine runtime code.
+ * Intentionally does nothing: migrations only run from WP-CLI, never during web requests.
  *
  * @return void
  */
 function siteconvoy_init() {
-	// Pre-release inert placeholder. Migration engine scheduled for Milestone M2+.
+	// Nothing to do until there is an admin screen.
 }
 add_action( 'plugins_loaded', 'siteconvoy_init' );
+
+if ( defined( 'WP_CLI' ) && WP_CLI ) {
+	require_once SITECONVOY_PATH . 'includes/Cli/Command.php';
+	WP_CLI::add_command( 'siteconvoy', \SiteConvoy\Cli\Command::class );
+}

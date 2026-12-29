@@ -27,20 +27,20 @@ package.zip
 ├── manifest.json            <-- Small header: package, source site and table details, plus a summary of entries.jsonl
 ├── entries.jsonl            <-- One line per payload file: path, size and SHA-256
 ├── checksums.sha256         <-- Redundant standard sha256sum listing (future)
-├── database/                <-- Isolated table SQL dumps
-│   ├── wp_posts.sql
-│   └── wp_postmeta.sql
+├── database/                <-- One JSON Lines file per table, named without the prefix
+│   ├── posts.jsonl
+│   └── postmeta.jsonl
 ├── uploads/                 <-- Media library files
 │   └── 2026/01/photo.jpg
-└── assets/                  <-- Theme/plugin/mu-plugin metadata/snapshots
-    └── themes/twentytwentyfour.json
+└── assets/                  <-- Metadata about the site
+    └── site.json
 ```
 
 ### Approved Root Prefixes
 Only three root directory prefixes are permitted for entry paths:
-1. `database/` &mdash; Serialized SQL table data and schema statements.
+1. `database/` &mdash; Table definitions and rows.
 2. `uploads/` &mdash; Media and uploaded content files.
-3. `assets/` &mdash; Metadata and plugin/theme asset definitions.
+3. `assets/` &mdash; Metadata, such as the themes and plugins the site needs.
 
 Paths must contain at least two segments (e.g. `root/filename`); bare root names without payload filenames are prohibited.
 
@@ -264,11 +264,35 @@ Entries in `PackageManifest` are sorted canonically by `path` using standard byt
 
 ---
 
-## 8. What Is NOT Built in M2-004
+## 8. Contents of a Subsite Package
 
-The following capabilities are explicitly outside the scope of `SITECONVOY-M2-004`:
-- **Live Site Mutation & Import Cutover**: Staged files are isolated in the private staging directory. No files are moved into live `wp-content`, uploads, themes, or plugins.
-- **Database Import & Table Execution**: No SQL statements or tables are executed or imported into WordPress.
-- **Migration Authorization & Trust Policy**: Expected digest verification checks checksum integrity, not publisher identity or cryptographic authorization.
-- **REST / WP-CLI Endpoints & Background Cron**: The stager is an internal PHP class without web-accessible endpoints or background cron jobs.
-- **Deployment & Site Creation**: No WordPress sites, subsites, or options are modified or created.
+`SubsiteExporter` writes these files and `StandaloneImporter` reads them. [Moving a Subsite to a Standalone Site](migrating-a-subsite.md) describes the commands.
+
+### Table Files
+
+`database/<table>.jsonl` holds one table. The name has no prefix, so `wp_2_posts` becomes `posts.jsonl`. The first line is an object:
+
+- `columns`: column names, in the order of the values. Generated columns are left out because the database computes them.
+- `create`: the `CREATE TABLE` statement, or `null` for `users` and `usermeta`, which use the definition of the target site.
+
+Every other line is one row, as an array. A value is a string, `null`, or `{"base64": "..."}` for bytes that are not valid UTF-8. `BIT` values are decimal strings.
+
+```json
+{"columns":["id","note","raw"],"create":"CREATE TABLE `wp_2_orders` (..."}
+["1","Paid",{"base64":"AP+A"}]
+["2",null,""]
+```
+
+`users.jsonl` has the ten columns of a standalone site, with an empty `user_activation_key`. `usermeta.jsonl` has `user_id`, `meta_key` and `meta_value`. It leaves out sessions, application passwords and the data of other sites.
+
+### Site Details
+
+`assets/site.json` holds what the importer needs apart from the manifest: the language, the active theme, the active and network-active plugins with their versions, must-use plugins and drop-ins, the addresses the uploads are linked with, the addresses of other sites that must not change, and the files that were left out.
+
+---
+
+## 9. Not Built Yet
+
+- Exporting for the other three directions.
+- Signatures. A checksum shows that a package was not damaged, not who made it.
+- An admin screen, REST endpoints and background jobs.

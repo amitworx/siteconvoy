@@ -114,12 +114,10 @@ class PackageManifest implements JsonSerializable {
 				throw new InvalidArgumentException( sprintf( 'Invalid manifest entry: %s', $validation['error'] ) );
 			}
 
-			$path     = $entry['path'];
-			$is_ascii = ( 0 === preg_match( '/[^\x20-\x7E]/', $path ) );
-
+			$path = $entry['path'];
 			// Names that differ only by case or Unicode composition are the same file on some systems.
 			// validate_entry() has already refused non-ASCII paths when intl or mbstring is missing.
-			$collision_key = $is_ascii ? strtolower( $path ) : self::unicode_collision_key( $path );
+			$collision_key = self::collision_key( $path );
 
 			if ( isset( $seen_paths[ $path ] ) ) {
 				throw new InvalidArgumentException( 'Duplicate entry path detected in manifest.' );
@@ -162,7 +160,10 @@ class PackageManifest implements JsonSerializable {
 	 * @param string $path Valid UTF-8 path.
 	 * @return string Case-folded, canonically decomposed path.
 	 */
-	private static function unicode_collision_key( $path ) {
+	public static function collision_key( $path ) {
+		if ( ! preg_match( '/[^\x20-\x7E]/', $path ) ) {
+			return strtolower( $path );
+		}
 		$decomposed = (string) normalizer_normalize( $path, \Normalizer::FORM_D );
 		return (string) normalizer_normalize( mb_convert_case( $decomposed, MB_CASE_FOLD, 'UTF-8' ), \Normalizer::FORM_D );
 	}

@@ -25,6 +25,8 @@
             <file>./tests/PackageArchiveInspectorUnitTest.php</file>
             <file>./tests/PackageArchiveStagerUnitTest.php</file>
             <file>./tests/PackageFormatUnitTest.php</file>
+            <file>./tests/UrlReplacerUnitTest.php</file>
+            <file>./tests/TableFileUnitTest.php</file>
         </testsuite>
     </testsuites>
 </phpunit>
