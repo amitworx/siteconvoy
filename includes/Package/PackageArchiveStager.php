@@ -300,8 +300,8 @@ class PackageArchiveStager {
 			}
 
 			try {
-				// Re-verify that archive entry count matches inspection member count + 1 (for manifest.json).
-				$expected_total_members = $inspection_result->get_member_count() + 1;
+				// Re-verify that archive entry count matches the inspected payload count plus manifest.json and the entry list.
+				$expected_total_members = $inspection_result->get_member_count() + 2;
 				// phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
 				if ( $zip->numFiles !== $expected_total_members ) {
 					return PackageArchiveStagingResult::failure(

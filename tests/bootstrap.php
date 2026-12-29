@@ -15,6 +15,7 @@ if ( file_exists( dirname( __DIR__ ) . '/vendor/autoload.php' ) ) {
 }
 
 require_once __DIR__ . '/JsonSchemaValidator.php';
+require_once __DIR__ . '/PackageFixtures.php';
 
 // Determine the WordPress test library directory.
 $siteconvoy_tests_dir = getenv( 'WP_TESTS_DIR' );

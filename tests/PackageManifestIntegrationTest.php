@@ -63,7 +63,7 @@ class PackageManifestIntegrationTest extends WP_UnitTestCase {
 			),
 		);
 
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -100,7 +100,7 @@ class PackageManifestIntegrationTest extends WP_UnitTestCase {
 	 */
 	public function test_non_executable_boundary_in_wordpress_runtime() {
 		// Verify manifest does not expose execution properties or execute methods.
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -145,7 +145,7 @@ class PackageManifestIntegrationTest extends WP_UnitTestCase {
 		mkdir( $staging_dir, 0777, true );
 
 		$content  = 'Synthetic SQL database dump for integration test.';
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -221,7 +221,7 @@ class PackageManifestIntegrationTest extends WP_UnitTestCase {
 
 		$zip_path = $temp_dir . '/test.zip';
 		$content  = 'Synthetic SQL database dump for inspector integration test.';
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -241,17 +241,13 @@ class PackageManifestIntegrationTest extends WP_UnitTestCase {
 
 		$zip = new \ZipArchive();
 		$zip->open( $zip_path, \ZipArchive::CREATE | \ZipArchive::OVERWRITE );
-		$manifest_raw = wp_json_encode( $manifest, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
 
 		$zip->addFromString( 'database/posts.sql', $content );
 		$zip->setMtimeName( 'database/posts.sql', PackageArchiveInspector::DETERMINISTIC_MTIME );
 		$zip->setCompressionName( 'database/posts.sql', \ZipArchive::CM_STORE );
 		$zip->setExternalAttributesName( 'database/posts.sql', \ZipArchive::OPSYS_UNIX, PackageArchiveInspector::DETERMINISTIC_REGULAR_FILE_ATTR );
 
-		$zip->addFromString( 'manifest.json', $manifest_raw );
-		$zip->setMtimeName( 'manifest.json', PackageArchiveInspector::DETERMINISTIC_MTIME );
-		$zip->setCompressionName( 'manifest.json', \ZipArchive::CM_STORE );
-		$zip->setExternalAttributesName( 'manifest.json', \ZipArchive::OPSYS_UNIX, PackageArchiveInspector::DETERMINISTIC_REGULAR_FILE_ATTR );
+		PackageFixtures::add_metadata_members( $zip, $manifest );
 
 		$zip->close();
 
@@ -302,7 +298,7 @@ class PackageManifestIntegrationTest extends WP_UnitTestCase {
 		mkdir( $staging_dir, 0777, true );
 
 		$content  = 'Synthetic SQL database dump for writer-to-inspector integration.';
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -391,7 +387,7 @@ class PackageManifestIntegrationTest extends WP_UnitTestCase {
 		mkdir( $stager_staging, 0700, true );
 
 		$content  = 'Synthetic SQL database dump for writer-to-stager integration.';
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,

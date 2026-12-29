@@ -102,7 +102,7 @@ class PackageArchiveInspectorUnitTest extends TestCase {
 					'type'   => 'regular',
 				);
 			}
-			$manifest = new PackageManifest(
+			$manifest = PackageFixtures::manifest(
 				MigrationMode::STANDALONE_TO_SUBSITE,
 				array(
 					'is_multisite' => false,
@@ -118,7 +118,7 @@ class PackageArchiveInspectorUnitTest extends TestCase {
 
 		$manifest_raw = isset( $options['custom_manifest_raw'] )
 			? (string) $options['custom_manifest_raw']
-			: wp_json_encode( $manifest, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
+			: $manifest->to_canonical_json();
 
 		$mtime     = $options['mtime'] ?? PackageArchiveInspector::DETERMINISTIC_MTIME;
 		$comp      = $options['comp_method'] ?? ZipArchive::CM_STORE;
@@ -129,6 +129,7 @@ class PackageArchiveInspectorUnitTest extends TestCase {
 		if ( empty( $options['skip_manifest'] ) ) {
 			$all_members['manifest.json'] = $manifest_raw;
 		}
+		$all_members['entries.jsonl'] = PackageFixtures::entry_list( $manifest );
 		foreach ( $payloads as $p => $c ) {
 			$all_members[ $p ] = $c;
 		}
@@ -152,6 +153,28 @@ class PackageArchiveInspectorUnitTest extends TestCase {
 
 		$zip->close();
 		return $path;
+	}
+
+	/**
+	 * Manifest for a single uploads/a.png payload containing "data".
+	 *
+	 * @return PackageManifest Manifest.
+	 */
+	private function single_image_manifest() {
+		return PackageFixtures::manifest(
+			MigrationMode::STANDALONE_TO_SUBSITE,
+			array(
+				'is_multisite' => false,
+				'site_id'      => 1,
+			),
+			array(
+				array(
+					'path'   => 'uploads/a.png',
+					'size'   => 4,
+					'sha256' => hash( 'sha256', 'data' ),
+				),
+			)
+		);
 	}
 
 	/**
@@ -311,14 +334,20 @@ class PackageArchiveInspectorUnitTest extends TestCase {
 		$unicode_path = 'uploads/café.png';
 
 		// Construct raw archive directly without PackageManifest constructor throwing.
-		$raw_manifest = '{"format_version":"1.0","mode":"standalone_to_subsite","source":{"is_multisite":false,"site_id":1,"base_prefix":"wp_"},"entries":[{"path":"' . $unicode_path . '","size":4,"sha256":"' . hash( 'sha256', 'data' ) . '","type":"regular"}]}';
+		$list = '{"path":"' . $unicode_path . '","size":4,"sha256":"' . hash( 'sha256', 'data' ) . "\"}\n";
+
+		$header            = $this->single_image_manifest()->to_array();
+		$header['entries'] = array(
+			'count'         => 1,
+			'payload_bytes' => 4,
+			'list_size'     => strlen( $list ),
+			'list_sha256'   => hash( 'sha256', $list ),
+		);
 
 		$zip = new ZipArchive();
 		$zip->open( $zip_path, ZipArchive::CREATE | ZipArchive::OVERWRITE );
-		$zip->addFromString( 'manifest.json', $raw_manifest );
-		$zip->setMtimeName( 'manifest.json', PackageArchiveInspector::DETERMINISTIC_MTIME );
-		$zip->setCompressionName( 'manifest.json', ZipArchive::CM_STORE );
-		$zip->setExternalAttributesName( 'manifest.json', ZipArchive::OPSYS_UNIX, PackageArchiveInspector::DETERMINISTIC_REGULAR_FILE_ATTR );
+		PackageFixtures::add_member( $zip, 'entries.jsonl', $list );
+		PackageFixtures::add_member( $zip, 'manifest.json', (string) wp_json_encode( $header, JSON_UNESCAPED_SLASHES ) );
 
 		$zip->addFromString( $unicode_path, 'data' );
 		$zip->setMtimeName( $unicode_path, PackageArchiveInspector::DETERMINISTIC_MTIME );
@@ -343,7 +372,7 @@ class PackageArchiveInspectorUnitTest extends TestCase {
 	 */
 	public function test_inspect_fails_when_manifest_contains_duplicate_keys() {
 		$zip_path     = $this->temp_dir . DIRECTORY_SEPARATOR . 'dup_keys.zip';
-		$dup_key_json = '{"format_version":"1.0","mode":"standalone_to_subsite","source":{"is_multisite":false,"site_id":1,"base_prefix":"wp_"},"entries":[],"mode":"full_network_to_new_env"}';
+		$dup_key_json = substr( $this->single_image_manifest()->to_canonical_json(), 0, -1 ) . ',"mode":"full_network_to_new_env"}';
 		$this->create_synthetic_archive( $zip_path, null, array(), array( 'custom_manifest_raw' => $dup_key_json ) );
 
 		$inspector = new PackageArchiveInspector();
@@ -354,11 +383,13 @@ class PackageArchiveInspectorUnitTest extends TestCase {
 	}
 
 	/**
-	 * Test that inspect fails if manifest entries is an object instead of array.
+	 * Test that inspect fails if the manifest header lists entries instead of summarizing them.
 	 */
-	public function test_inspect_fails_when_entries_is_object_rather_than_array() {
-		$zip_path    = $this->temp_dir . DIRECTORY_SEPARATOR . 'entries_obj.zip';
-		$object_json = '{"format_version":"1.0","mode":"standalone_to_subsite","source":{"is_multisite":false,"site_id":1,"base_prefix":"wp_"},"entries":{"0":{"path":"uploads/a.png","size":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","type":"regular"}}}';
+	public function test_inspect_fails_when_header_contains_entry_records() {
+		$zip_path = $this->temp_dir . DIRECTORY_SEPARATOR . 'entries_inline.zip';
+		$header            = $this->single_image_manifest()->to_array();
+		$header['entries'] = $this->single_image_manifest()->get_entries();
+		$object_json       = (string) wp_json_encode( $header, JSON_UNESCAPED_SLASHES );
 		$this->create_synthetic_archive( $zip_path, null, array(), array( 'custom_manifest_raw' => $object_json ) );
 
 		$inspector = new PackageArchiveInspector();
@@ -369,31 +400,19 @@ class PackageArchiveInspectorUnitTest extends TestCase {
 	}
 
 	/**
-	 * Test that inspect fails if manifest entries are out of canonical sort order.
-	 */
-	public function test_inspect_fails_when_manifest_entries_are_unsorted() {
-		$zip_path      = $this->temp_dir . DIRECTORY_SEPARATOR . 'unsorted_entries.zip';
-		$unsorted_json = '{"format_version":"1.0","mode":"standalone_to_subsite","source":{"is_multisite":false,"site_id":1,"base_prefix":"wp_"},"entries":[{"path":"uploads/z.png","size":1,"sha256":"' . hash( 'sha256', 'z' ) . '","type":"regular"},{"path":"uploads/a.png","size":1,"sha256":"' . hash( 'sha256', 'a' ) . '","type":"regular"}]}';
-
-		$payloads = array(
-			'uploads/z.png' => 'z',
-			'uploads/a.png' => 'a',
-		);
-		$this->create_synthetic_archive( $zip_path, null, $payloads, array( 'custom_manifest_raw' => $unsorted_json ) );
-
-		$inspector = new PackageArchiveInspector();
-		$result    = $inspector->inspect( $zip_path );
-
-		$this->assertFalse( $result->is_success() );
-		$this->assertSame( 'MANIFEST_NONCANONICAL_SERIALIZATION', $result->get_error_code() );
-	}
-
-	/**
 	 * Test that inspect fails if raw manifest bytes do not match canonical serialization.
 	 */
 	public function test_inspect_fails_when_manifest_has_noncanonical_whitespace_or_formatting() {
 		$zip_path    = $this->temp_dir . DIRECTORY_SEPARATOR . 'whitespace_manifest.zip';
-		$pretty_json = "{\n  \"format_version\": \"1.0\",\n  \"mode\": \"standalone_to_subsite\",\n  \"source\": {\n    \"is_multisite\": false,\n    \"site_id\": 1,\n    \"base_prefix\": \"wp_\"\n  },\n  \"entries\": []\n}";
+		$manifest    = PackageFixtures::manifest(
+			MigrationMode::STANDALONE_TO_SUBSITE,
+			array(
+				'is_multisite' => false,
+				'site_id'      => 1,
+			),
+			array()
+		);
+		$pretty_json = (string) wp_json_encode( $manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES );
 		$this->create_synthetic_archive( $zip_path, null, array(), array( 'custom_manifest_raw' => $pretty_json ) );
 
 		$inspector = new PackageArchiveInspector();
@@ -490,7 +509,7 @@ class PackageArchiveInspectorUnitTest extends TestCase {
 	 */
 	public function test_inspect_fails_when_archive_missing_declared_member() {
 		$zip_path = $this->temp_dir . DIRECTORY_SEPARATOR . 'missing_member.zip';
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -527,7 +546,7 @@ class PackageArchiveInspectorUnitTest extends TestCase {
 			'uploads/a.png' => 'a',
 		);
 
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -553,11 +572,7 @@ class PackageArchiveInspectorUnitTest extends TestCase {
 		// Add members in wrong order: z before a.
 		$zip = new ZipArchive();
 		$zip->open( $zip_path, ZipArchive::CREATE | ZipArchive::OVERWRITE );
-		$manifest_raw = wp_json_encode( $manifest, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
-		$zip->addFromString( 'manifest.json', $manifest_raw );
-		$zip->setMtimeName( 'manifest.json', PackageArchiveInspector::DETERMINISTIC_MTIME );
-		$zip->setCompressionName( 'manifest.json', ZipArchive::CM_STORE );
-		$zip->setExternalAttributesName( 'manifest.json', ZipArchive::OPSYS_UNIX, PackageArchiveInspector::DETERMINISTIC_REGULAR_FILE_ATTR );
+		PackageFixtures::add_metadata_members( $zip, $manifest );
 
 		$zip->addFromString( 'uploads/z.png', 'z' );
 		$zip->setMtimeName( 'uploads/z.png', PackageArchiveInspector::DETERMINISTIC_MTIME );
@@ -579,17 +594,16 @@ class PackageArchiveInspectorUnitTest extends TestCase {
 	}
 
 	/**
-	 * Test that inspect fails if a member has non-deterministic mtime.
+	 * Test that member timestamps are ignored, because ZIP stores them without a timezone.
 	 */
-	public function test_inspect_fails_when_member_mtime_tampered() {
-		$zip_path = $this->temp_dir . DIRECTORY_SEPARATOR . 'bad_mtime.zip';
+	public function test_inspect_ignores_member_mtime() {
+		$zip_path = $this->temp_dir . DIRECTORY_SEPARATOR . 'other_mtime.zip';
 		$this->create_synthetic_archive( $zip_path, null, array( 'uploads/file.txt' => 'data' ), array( 'mtime' => 123456789 ) );
 
 		$inspector = new PackageArchiveInspector();
 		$result    = $inspector->inspect( $zip_path );
 
-		$this->assertFalse( $result->is_success() );
-		$this->assertSame( 'ZIP_MEMBER_METADATA_MISMATCH', $result->get_error_code() );
+		$this->assertSame( '', $result->get_error_code() );
 	}
 
 	/**
@@ -647,7 +661,7 @@ class PackageArchiveInspectorUnitTest extends TestCase {
 	 */
 	public function test_inspect_fails_when_payload_size_mismatched() {
 		$zip_path = $this->temp_dir . DIRECTORY_SEPARATOR . 'size_mismatch.zip';
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -677,7 +691,7 @@ class PackageArchiveInspectorUnitTest extends TestCase {
 	 */
 	public function test_inspect_fails_when_payload_checksum_mismatched() {
 		$zip_path = $this->temp_dir . DIRECTORY_SEPARATOR . 'hash_mismatch.zip';
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -761,7 +775,7 @@ class PackageArchiveInspectorUnitTest extends TestCase {
 		}
 		$expected_hash = hash_final( $hash_ctx );
 
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -780,7 +794,6 @@ class PackageArchiveInspectorUnitTest extends TestCase {
 
 		$zip = new ZipArchive();
 		$zip->open( $zip_path, ZipArchive::CREATE | ZipArchive::OVERWRITE );
-		$manifest_raw = wp_json_encode( $manifest, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
 
 		// database/large.sql sorts before manifest.json in byte order!
 		$zip->addFromString( 'database/large.sql', str_repeat( $chunk, $chunks_count ) );
@@ -788,10 +801,7 @@ class PackageArchiveInspectorUnitTest extends TestCase {
 		$zip->setCompressionName( 'database/large.sql', ZipArchive::CM_STORE );
 		$zip->setExternalAttributesName( 'database/large.sql', ZipArchive::OPSYS_UNIX, PackageArchiveInspector::DETERMINISTIC_REGULAR_FILE_ATTR );
 
-		$zip->addFromString( 'manifest.json', $manifest_raw );
-		$zip->setMtimeName( 'manifest.json', PackageArchiveInspector::DETERMINISTIC_MTIME );
-		$zip->setCompressionName( 'manifest.json', ZipArchive::CM_STORE );
-		$zip->setExternalAttributesName( 'manifest.json', ZipArchive::OPSYS_UNIX, PackageArchiveInspector::DETERMINISTIC_REGULAR_FILE_ATTR );
+		PackageFixtures::add_metadata_members( $zip, $manifest );
 
 		$zip->close();
 
@@ -840,7 +850,7 @@ class PackageArchiveInspectorUnitTest extends TestCase {
 
 		foreach ( $modes as $mode => $source ) {
 			$zip_path = $this->temp_dir . DIRECTORY_SEPARATOR . $mode . '.zip';
-			$manifest = new PackageManifest(
+			$manifest = PackageFixtures::manifest(
 				$mode,
 				$source,
 				array(
@@ -893,12 +903,7 @@ class PackageArchiveInspectorUnitTest extends TestCase {
 
 		$zip = new ZipArchive();
 		$zip->open( $zip_path, ZipArchive::CREATE | ZipArchive::OVERWRITE );
-		$manifest_raw = '{"format_version":"1.0","mode":"standalone_to_subsite","source":{"is_multisite":false,"site_id":1,"base_prefix":"wp_"},"entries":[{"path":"uploads/a.png","size":4,"sha256":"' . hash( 'sha256', 'data' ) . '","type":"regular"}]}';
-
-		$zip->addFromString( 'manifest.json', $manifest_raw );
-		$zip->setMtimeName( 'manifest.json', PackageArchiveInspector::DETERMINISTIC_MTIME );
-		$zip->setCompressionName( 'manifest.json', ZipArchive::CM_STORE );
-		$zip->setExternalAttributesName( 'manifest.json', ZipArchive::OPSYS_UNIX, PackageArchiveInspector::DETERMINISTIC_REGULAR_FILE_ATTR );
+		PackageFixtures::add_metadata_members( $zip, $this->single_image_manifest() );
 
 		$zip->addFromString( 'uploads/a.png', 'data' );
 		$zip->setMtimeName( 'uploads/a.png', PackageArchiveInspector::DETERMINISTIC_MTIME );
@@ -922,12 +927,7 @@ class PackageArchiveInspectorUnitTest extends TestCase {
 
 		$zip = new ZipArchive();
 		$zip->open( $zip_path, ZipArchive::CREATE | ZipArchive::OVERWRITE );
-		$manifest_raw = '{"format_version":"1.0","mode":"standalone_to_subsite","source":{"is_multisite":false,"site_id":1,"base_prefix":"wp_"},"entries":[{"path":"uploads/a.png","size":4,"sha256":"' . hash( 'sha256', 'data' ) . '","type":"regular"}]}';
-
-		$zip->addFromString( 'manifest.json', $manifest_raw );
-		$zip->setMtimeName( 'manifest.json', PackageArchiveInspector::DETERMINISTIC_MTIME );
-		$zip->setCompressionName( 'manifest.json', ZipArchive::CM_STORE );
-		$zip->setExternalAttributesName( 'manifest.json', ZipArchive::OPSYS_UNIX, PackageArchiveInspector::DETERMINISTIC_REGULAR_FILE_ATTR );
+		PackageFixtures::add_metadata_members( $zip, $this->single_image_manifest() );
 
 		$zip->addFromString( 'uploads/a.png', 'data' );
 		$zip->setMtimeName( 'uploads/a.png', PackageArchiveInspector::DETERMINISTIC_MTIME );
@@ -952,12 +952,7 @@ class PackageArchiveInspectorUnitTest extends TestCase {
 		$zip = new ZipArchive();
 		$zip->open( $zip_path, ZipArchive::CREATE | ZipArchive::OVERWRITE );
 		$zip->setPassword( 'secret' );
-		$manifest_raw = '{"format_version":"1.0","mode":"standalone_to_subsite","source":{"is_multisite":false,"site_id":1,"base_prefix":"wp_"},"entries":[{"path":"uploads/a.png","size":4,"sha256":"' . hash( 'sha256', 'data' ) . '","type":"regular"}]}';
-
-		$zip->addFromString( 'manifest.json', $manifest_raw );
-		$zip->setMtimeName( 'manifest.json', PackageArchiveInspector::DETERMINISTIC_MTIME );
-		$zip->setCompressionName( 'manifest.json', ZipArchive::CM_STORE );
-		$zip->setExternalAttributesName( 'manifest.json', ZipArchive::OPSYS_UNIX, PackageArchiveInspector::DETERMINISTIC_REGULAR_FILE_ATTR );
+		PackageFixtures::add_metadata_members( $zip, $this->single_image_manifest() );
 
 		$zip->addFromString( 'uploads/a.png', 'data' );
 		$zip->setMtimeName( 'uploads/a.png', PackageArchiveInspector::DETERMINISTIC_MTIME );
@@ -1118,7 +1113,7 @@ class PackageArchiveInspectorUnitTest extends TestCase {
 		mkdir( $staging_dir, 0700, true );
 
 		$content  = 'Sample SQL database dump for writer-to-inspector integration.';
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,

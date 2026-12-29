@@ -100,7 +100,7 @@ class PackageArchiveStagerUnitTest extends TestCase {
 					'type'   => 'regular',
 				);
 			}
-			$manifest = new PackageManifest(
+			$manifest = PackageFixtures::manifest(
 				MigrationMode::STANDALONE_TO_SUBSITE,
 				array(
 					'is_multisite' => false,
@@ -116,7 +116,7 @@ class PackageArchiveStagerUnitTest extends TestCase {
 
 		$manifest_raw = isset( $options['custom_manifest_raw'] )
 			? (string) $options['custom_manifest_raw']
-			: wp_json_encode( $manifest, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
+			: $manifest->to_canonical_json();
 
 		$mtime     = $options['mtime'] ?? PackageArchiveInspector::DETERMINISTIC_MTIME;
 		$comp      = $options['comp_method'] ?? ZipArchive::CM_STORE;
@@ -126,6 +126,7 @@ class PackageArchiveStagerUnitTest extends TestCase {
 		if ( empty( $options['skip_manifest'] ) ) {
 			$all_members['manifest.json'] = $manifest_raw;
 		}
+		$all_members['entries.jsonl'] = PackageFixtures::entry_list( $manifest );
 		foreach ( $payloads as $p => $c ) {
 			$all_members[ $p ] = $c;
 		}
@@ -738,7 +739,7 @@ class PackageArchiveStagerUnitTest extends TestCase {
 				),
 			);
 
-			$manifest = new PackageManifest(
+			$manifest = PackageFixtures::manifest(
 				$mode,
 				$source_meta,
 				$entries
@@ -954,7 +955,7 @@ class PackageArchiveStagerUnitTest extends TestCase {
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir
 		mkdir( $staging_dir, 0700, true );
 
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,

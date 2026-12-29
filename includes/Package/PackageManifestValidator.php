@@ -40,12 +40,20 @@ class PackageManifestValidator {
 	);
 
 	/**
+	 * Maximum path length in bytes, matching PATH_MAX on Linux.
+	 *
+	 * @var int
+	 */
+	const MAX_PATH_LENGTH = 4096;
+
+	/**
 	 * Reserved package root metadata filenames.
 	 *
 	 * @var array<int, string>
 	 */
 	const RESERVED_FILENAMES = array(
 		'manifest.json',
+		'entries.jsonl',
 		'checksums.sha256',
 	);
 
@@ -95,6 +103,13 @@ class PackageManifestValidator {
 			);
 		}
 
+		if ( strlen( $path ) > self::MAX_PATH_LENGTH ) {
+			return array(
+				'valid' => false,
+				'error' => 'Path exceeds the maximum length.',
+			);
+		}
+
 		// Reject null bytes and ASCII control characters.
 		if ( preg_match( '/[\x00-\x1F\x7F]/', $path ) ) {
 			return array(
@@ -103,7 +118,7 @@ class PackageManifestValidator {
 			);
 		}
 
-		$runtime_intl     = function_exists( 'normalizer_is_normalized' ) && defined( 'Normalizer::FORM_C' );
+		$runtime_intl     = function_exists( 'normalizer_normalize' );
 		$runtime_mbstring = function_exists( 'mb_convert_case' ) && defined( 'MB_CASE_FOLD' ) && function_exists( 'mb_check_encoding' );
 
 		// Capability overrides can only disable/simulate missing support (false), never force/elevate support (true).
@@ -143,21 +158,9 @@ class PackageManifestValidator {
 			);
 		}
 
-		// Enforce Unicode canonical composition (NFC) and reject decomposed combining marks (NFD).
-		if ( $has_intl && function_exists( 'normalizer_is_normalized' ) && defined( 'Normalizer::FORM_C' ) ) {
-			if ( ! normalizer_is_normalized( $path, \Normalizer::FORM_C ) ) {
-				return array(
-					'valid' => false,
-					'error' => 'Path must be in Unicode Normalization Form C (precomposed).',
-				);
-			}
-		}
-		if ( 1 === preg_match( '/\p{M}/u', $path ) ) {
-			return array(
-				'valid' => false,
-				'error' => 'Path must not contain decomposed Unicode combining marks.',
-			);
-		}
+		// Any valid UTF-8 spelling is accepted and kept byte for byte. Names are not required to
+		// be NFC: macOS uploads are often decomposed, and some letters, such as Hindi U+095C,
+		// are never NFC. PackageManifest rejects two spellings of the same name instead.
 
 		// Reject Windows backslashes, drive letters, and UNC prefixes.
 		if ( str_contains( $path, '\\' ) || preg_match( '/^[a-zA-Z]:/', $path ) ) {
@@ -324,7 +327,7 @@ class PackageManifestValidator {
 			);
 		}
 
-		if ( ! isset( $entry['sha256'] ) || ! is_string( $entry['sha256'] ) || ! preg_match( '/^[0-9a-f]{64}$/', $entry['sha256'] ) ) {
+		if ( ! isset( $entry['sha256'] ) || ! is_string( $entry['sha256'] ) || ! preg_match( '/^[0-9a-f]{64}$/D', $entry['sha256'] ) ) {
 			return array(
 				'valid' => false,
 				'error' => 'Entry "sha256" must be a 64-character lowercase hexadecimal hash.',

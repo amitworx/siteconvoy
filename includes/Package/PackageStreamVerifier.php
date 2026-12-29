@@ -44,7 +44,7 @@ class PackageStreamVerifier {
 	 * Verify supplied stream map against manifest entries.
 	 *
 	 * @param PackageManifest         $manifest   Package manifest.
-	 * @param array<string, resource> $stream_map Map of relative path to readable stream resource.
+	 * @param array<string, mixed>    $stream_map Map of relative path to readable stream resource or absolute local file path.
 	 * @param bool                    $close_streams Whether to close streams upon completion (default true).
 	 * @return PackageVerificationResult Verification outcome.
 	 */
@@ -101,60 +101,24 @@ class PackageStreamVerifier {
 					continue;
 				}
 
-				$stream = $stream_map[ $path ];
-				if ( ! is_resource( $stream ) || 'stream' !== get_resource_type( $stream ) ) {
+				$source = PackagePayloadSource::open( $stream_map[ $path ] );
+				if ( null === $source['stream'] ) {
 					$errors[] = array(
-						'code'    => 'INVALID_STREAM_RESOURCE',
+						'code'    => $source['code'],
 						'path'    => $path,
-						'message' => sprintf( 'Supplied stream for "%s" is not a valid stream resource.', $path ),
+						'message' => sprintf( 'Entry "%s": %s', $path, $source['message'] ),
 					);
 					continue;
 				}
 
-				// Validate stream wrapper and readability: enforce strict local allowlist.
-				$meta = stream_get_meta_data( $stream );
-
-				// Validate readability mode (must contain 'r' or '+').
-				$mode = isset( $meta['mode'] ) ? (string) $meta['mode'] : '';
-				if ( ! str_contains( $mode, 'r' ) && ! str_contains( $mode, '+' ) ) {
-					$errors[] = array(
-						'code'    => 'UNREADABLE_STREAM',
-						'path'    => $path,
-						'message' => sprintf( 'Stream for "%s" is not opened in a readable mode.', $path ),
-					);
-					continue;
-				}
-
-				// Check safe stream wrapper allowlist.
-				$wrapper_type = isset( $meta['wrapper_type'] ) ? strtolower( (string) $meta['wrapper_type'] ) : '';
-				$stream_type  = isset( $meta['stream_type'] ) ? strtoupper( (string) $meta['stream_type'] ) : '';
-				$uri          = isset( $meta['uri'] ) ? (string) $meta['uri'] : '';
-
-				$is_safe_stream = false;
-
-				// 1. Plain local file (plainfile / STDIO).
-				if ( 'plainfile' === $wrapper_type && 'STDIO' === $stream_type ) {
-					$is_safe_stream = true;
-				}
-
-				// 2. PHP memory or temp streams (wrapper_type PHP, stream_type TEMP or MEMORY, uri php://temp or php://memory).
-				if ( 'php' === $wrapper_type && in_array( $stream_type, array( 'TEMP', 'MEMORY' ), true ) ) {
-					// Strictly prohibit php://filter even if PHP wrapper metadata is reported.
-					if ( ! str_starts_with( $uri, 'php://filter' ) ) {
-						$is_safe_stream = true;
+				try {
+					$stream_result = $this->verify_single_stream( $source['stream'], $expected_size, $expected_hash, $path );
+				} finally {
+					if ( $source['owned'] ) {
+						// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+						fclose( $source['stream'] );
 					}
 				}
-
-				if ( ! $is_safe_stream ) {
-					$errors[] = array(
-						'code'    => 'DISALLOWED_STREAM_WRAPPER',
-						'path'    => $path,
-						'message' => sprintf( 'Stream for "%s" uses an unsupported or non-local stream wrapper.', $path ),
-					);
-					continue;
-				}
-
-				$stream_result = $this->verify_single_stream( $stream, $expected_size, $expected_hash, $path );
 				if ( ! $stream_result['valid'] ) {
 					$errors[] = array(
 						'code'    => $stream_result['code'],

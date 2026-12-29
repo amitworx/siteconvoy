@@ -152,7 +152,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 			),
 		);
 
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -182,9 +182,9 @@ class PackageArchiveWriterUnitTest extends TestCase {
 		$zip = new ZipArchive();
 		$this->assertTrue( $zip->open( $output_path ) );
 
-		// Exact 4 entries: manifest.json + 3 declared payload entries.
+		// Exactly 5 members: manifest.json, the entry list and 3 declared payload entries.
 		// phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
-		$this->assertSame( 4, $zip->numFiles );
+		$this->assertSame( 5, $zip->numFiles );
 
 		$names = array();
 		// phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
@@ -193,7 +193,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 		}
 		// Deterministic sorted order.
 		$this->assertSame(
-			array( 'assets/empty.txt', 'database/wp_posts.sql', 'manifest.json', 'uploads/photo.jpg' ),
+			array( 'assets/empty.txt', 'database/wp_posts.sql', 'entries.jsonl', 'manifest.json', 'uploads/photo.jpg' ),
 			$names
 		);
 
@@ -203,7 +203,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 		$manifest_data = json_decode( $manifest_json, true );
 		$this->assertSame( '1.0', $manifest_data['format_version'] );
 		$this->assertSame( MigrationMode::STANDALONE_TO_SUBSITE, $manifest_data['mode'] );
-		$this->assertSame( 3, count( $manifest_data['entries'] ) );
+		$this->assertSame( 3, $manifest_data['entries']['count'] );
 
 		// Verify member bytes.
 		$this->assertSame( $content1, $zip->getFromName( 'database/wp_posts.sql' ) );
@@ -258,7 +258,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 					'sha256' => hash( 'sha256', $content ),
 				),
 			);
-			$manifest = new PackageManifest( $mode, $source, $entries );
+			$manifest = PackageFixtures::manifest( $mode, $source, $entries );
 			$streams  = array(
 				'database/dump.sql' => $this->create_stream( $content ),
 			);
@@ -273,7 +273,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 			$zip = new ZipArchive();
 			$this->assertTrue( $zip->open( $pkg_path ) );
 			// phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
-			$this->assertSame( 2, $zip->numFiles );
+			$this->assertSame( 3, $zip->numFiles );
 			$manifest_data = json_decode( (string) $zip->getFromName( 'manifest.json' ), true );
 			$this->assertSame( $mode, $manifest_data['mode'] );
 			$zip->close();
@@ -308,7 +308,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 
 		$writer = $this->create_writer();
 
-		$m1 = new PackageManifest( MigrationMode::STANDALONE_TO_SUBSITE, $source, $entries );
+		$m1 = PackageFixtures::manifest( MigrationMode::STANDALONE_TO_SUBSITE, $source, $entries );
 		$s1 = array(
 			'database/posts.sql' => $this->create_stream( $c1 ),
 			'uploads/file.png'   => $this->create_stream( $c2 ),
@@ -320,7 +320,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 		// Sleep 1 second to ensure non-deterministic clocks would have differed.
 		sleep( 1 );
 
-		$m2 = new PackageManifest( MigrationMode::STANDALONE_TO_SUBSITE, $source, $entries );
+		$m2 = PackageFixtures::manifest( MigrationMode::STANDALONE_TO_SUBSITE, $source, $entries );
 		$s2 = array(
 			'database/posts.sql' => $this->create_stream( $c1 ),
 			'uploads/file.png'   => $this->create_stream( $c2 ),
@@ -362,7 +362,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 			),
 		);
 
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -411,7 +411,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', 'test' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -449,7 +449,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => $bad_hash,
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -488,7 +488,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', 'hello' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -527,7 +527,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', 'hello' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -564,7 +564,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', 'hello' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -609,7 +609,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', 'hello' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -655,7 +655,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', 'hello' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -694,7 +694,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', 'hello' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -752,7 +752,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', '' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -809,7 +809,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', '' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -866,7 +866,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', '' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -923,7 +923,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', '' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -966,7 +966,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', $content ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -1026,7 +1026,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', '' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -1078,7 +1078,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', '' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -1175,7 +1175,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', '' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -1247,7 +1247,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', '' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -1297,7 +1297,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', '' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -1353,7 +1353,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', '' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -1414,7 +1414,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', '' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -1492,7 +1492,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', '' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -1550,7 +1550,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', '' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -1576,10 +1576,17 @@ class PackageArchiveWriterUnitTest extends TestCase {
 	}
 
 	/**
-	 * Test that tampered manifest with reversed entry order is rejected byte-for-byte.
+	 * Test that a tampered entry list with reversed order is rejected.
 	 */
-	public function test_reversed_manifest_entries_rejected_by_raw_bytes_comparison() {
+	public function test_reversed_entry_list_rejected() {
 		$writer = new class() extends PackageArchiveWriter {
+			/**
+			 * Canonical entry list.
+			 *
+			 * @var string
+			 */
+			public $list;
+
 			/**
 			 * Simulate POSIX environment.
 			 *
@@ -1589,35 +1596,14 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				return false;
 			}
 			/**
-			 * Hook before close zip to inject an embedded manifest with reversed entries.
+			 * Hook before close zip to inject an entry list with reversed lines.
 			 *
 			 * @param ZipArchive $zip Zip instance.
 			 * @param string     $temp_archive_path Temporary archive path.
 			 */
 			protected function before_close_zip( ZipArchive $zip, $temp_archive_path ) {
-				// Reverse the entries array.
-				$tampered = array(
-					'format_version' => '1.0',
-					'mode'           => MigrationMode::STANDALONE_TO_SUBSITE,
-					'source'         => array(
-						'is_multisite' => false,
-						'site_id'      => 1,
-						'base_prefix'  => 'wp_',
-					),
-					'entries'        => array(
-						array(
-							'path'   => 'database/b.sql',
-							'size'   => 0,
-							'sha256' => hash( 'sha256', '' ),
-						),
-						array(
-							'path'   => 'database/a.sql',
-							'size'   => 0,
-							'sha256' => hash( 'sha256', '' ),
-						),
-					),
-				);
-				$zip->addFromString( 'manifest.json', (string) wp_json_encode( $tampered, JSON_UNESCAPED_SLASHES ) );
+				$lines = explode( "\n", rtrim( $this->list, "\n" ) );
+				$zip->addFromString( 'entries.jsonl', $lines[1] . "\n" . $lines[0] . "\n" );
 			}
 		};
 
@@ -1633,7 +1619,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', '' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -1642,6 +1628,8 @@ class PackageArchiveWriterUnitTest extends TestCase {
 			),
 			$entries
 		);
+
+		$writer->list = PackageFixtures::entry_list( $manifest );
 
 		$output_path = $this->temp_dir . DIRECTORY_SEPARATOR . 'reversed_manifest.zip';
 		$staging_dir = $this->temp_dir . DIRECTORY_SEPARATOR . 'reversed_stg';
@@ -1657,7 +1645,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 		);
 
 		$this->assertFalse( $res->is_success() );
-		$this->assertSame( 'FINAL_MANIFEST_MISMATCH', $res->get_errors()[0]['code'] );
+		$this->assertSame( 'ZIP_MEMBER_CHECKSUM_MISMATCH', $res->get_errors()[0]['code'] );
 		$this->assertFileDoesNotExist( $output_path );
 	}
 
@@ -1693,7 +1681,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', '' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -1731,7 +1719,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', 'hello' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -1781,7 +1769,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 					'sha256' => hash( 'sha256', 'hello' ),
 				),
 			);
-			$manifest = new PackageManifest(
+			$manifest = PackageFixtures::manifest(
 				MigrationMode::STANDALONE_TO_SUBSITE,
 				array(
 					'is_multisite' => false,
@@ -1843,7 +1831,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', 'hello' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -1900,7 +1888,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', 'test' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -1959,7 +1947,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', 'test' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -2015,7 +2003,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', 'test' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -2071,7 +2059,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', 'test' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -2130,7 +2118,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', 'test' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -2177,7 +2165,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', 'test' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -2228,7 +2216,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', 'test' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
@@ -2274,7 +2262,7 @@ class PackageArchiveWriterUnitTest extends TestCase {
 				'sha256' => hash( 'sha256', 'test' ),
 			),
 		);
-		$manifest = new PackageManifest(
+		$manifest = PackageFixtures::manifest(
 			MigrationMode::STANDALONE_TO_SUBSITE,
 			array(
 				'is_multisite' => false,
